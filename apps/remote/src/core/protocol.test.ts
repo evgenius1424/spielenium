@@ -234,12 +234,13 @@ it("does not revive a replaced transport or discard its replacement", async () =
   const onLeave = vi.fn(),
     onJoin = vi.fn();
   let count = 0;
+  let isAsleep = false;
   const join = () => {
     if (++count === 2) throw Error("offline");
     return {
       getPeers: () => ({ p: {}, q: {} }),
       ping: async (id: string) => {
-        if (id === "q") throw Error("half open");
+        if (id === "q" || isAsleep) throw Error("half open");
         return 1;
       },
       leave: async () => {},
@@ -262,6 +263,10 @@ it("does not revive a replaced transport or discard its replacement", async () =
   });
   await settle();
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7000);
+  link.probe();
+  await settle();
+  expect(count).toBe(1);
+  isAsleep = true;
   link.probe();
   await settle();
   link.probe();

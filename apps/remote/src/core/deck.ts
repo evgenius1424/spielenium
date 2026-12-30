@@ -34,9 +34,11 @@ export function mergeDecks(a: Deck, b: Deck): Deck {
     );
   }
   return {
-    ...newer,
+    id: newer.id,
     name: named.name,
-    named: named.named,
+    ...(named.named && { named: named.named }),
+    ...(newer.owner && { owner: newer.owner }),
+    clock: newer.clock,
     removed: [...removed].sort(),
     items: [...items.values()].sort(
       (x, y) => (x.position ?? 0) - (y.position ?? 0) || compare(x.id, y.id),

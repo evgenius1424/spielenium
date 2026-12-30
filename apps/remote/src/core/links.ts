@@ -156,12 +156,9 @@ async function hasLivePeer(room: Room): Promise<boolean> {
   const pings = Object.keys(room.getPeers()).map((peerId) =>
     Promise.race([room.ping(peerId), rejectAfter(PING_TIMEOUT_MS)]),
   );
-  return (
-    pings.length > 0 &&
-    Promise.all(pings).then(
-      () => true,
-      () => false,
-    )
+  return Promise.any(pings).then(
+    () => true,
+    () => false,
   );
 }
 
