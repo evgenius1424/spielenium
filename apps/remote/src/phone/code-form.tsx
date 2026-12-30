@@ -1,14 +1,19 @@
 import { useState } from "react";
 
 import { CODE_LENGTH, isCode, normalizeCode } from "../core/ids";
+import { remoteUrl } from "../core/session";
 
-export function CodeForm() {
+export function CodeForm({
+  toUrl = remoteUrl,
+}: {
+  toUrl?: (code: string) => string;
+}) {
   const [code, setCode] = useState("");
 
   const change = (value: string) => {
     const next = normalizeCode(value.split("/").pop() ?? "");
     setCode(next);
-    if (isCode(next)) location.assign(`/r/${next}`);
+    if (isCode(next)) location.assign(toUrl(next));
   };
 
   return (

@@ -38,12 +38,20 @@ export function resetDisplayRoom(): string {
   return code;
 }
 
+export function claimDisplayRoom(code: string): void {
+  write(DISPLAY_ROOM_KEY, code);
+}
+
 export function lastRemoteRoom(): string | null {
   return read(REMOTE_ROOM_KEY);
 }
 
 export function remoteUrl(code: string): string {
   return `${location.origin}/r/${code}`;
+}
+
+export function screenUrl(code: string): string {
+  return `${location.origin}/screen/${code}`;
 }
 
 function readOrCreate(key: string, create: () => string): string {

@@ -4,6 +4,8 @@ import {
   Keyboard as KeyboardIcon,
   Layers,
   Link,
+  MonitorPlay,
+  MonitorUp,
   Pencil,
   Plus,
   RotateCcw,
@@ -21,16 +23,17 @@ import { Toaster } from "@repo/ui/components/sonner";
 
 import type { Engine } from "../core/engine";
 import { readDrop } from "../core/drop";
-import { openSession, remoteUrl } from "../core/session";
+import { openSession, remoteUrl, screenUrl } from "../core/session";
 import { isDesktop, isTouch } from "../lib/device";
 import { useSnapshot } from "../lib/use-engine";
 import { useWakeLock } from "../lib/use-wake-lock";
 import { AddSheet } from "../shared/add-sheet";
 import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
-import { copyLink } from "../shared/copy-link";
+import { copyLink, SCREEN_COPIED } from "../shared/copy-link";
 import { useAddContent } from "../shared/use-add-content";
 import { ConnectionButton } from "./connection-button";
 import { DeckMenu } from "./deck-menu";
+import { combineDisplays } from "./displays";
 import { DeckSheet, type DeckTask } from "./deck-sheet";
 import { FilterChips } from "./filter-chips";
 import { ItemGrid } from "./item-grid";
@@ -94,7 +97,7 @@ function Remote({ engine }: { engine: Engine }) {
   const canPad = keyboards.length > 0 && items.length >= PAD_MIN_ITEMS;
   const hasPad = canPad && wantsPad;
   const order = useMemo(() => visible.map((item) => item.id), [visible]);
-  const display = devices.find((device) => device.role === "display");
+  const display = combineDisplays(devices, room.live);
   const openItem = items.find((item) => item.id === openItemId) ?? null;
 
   useWakeLock();
@@ -187,6 +190,16 @@ function Remote({ engine }: { engine: Engine }) {
       icon: Link,
       run: () => void copyLink(remoteUrl(engine.code)),
     },
+    {
+      label: "Copy link for another screen",
+      icon: MonitorUp,
+      run: () => void copyLink(screenUrl(engine.code), SCREEN_COPIED),
+    },
+    {
+      label: "Use this device as the screen",
+      icon: MonitorPlay,
+      run: () => location.assign(screenUrl(engine.code)),
+    },
   ];
 
   if (!ready) return null;
@@ -210,7 +223,11 @@ function Remote({ engine }: { engine: Engine }) {
           onTask={setDeckTask}
         />
         <div className="ml-auto flex items-center gap-1">
-          <ConnectionButton engine={engine} devices={devices} />
+          <ConnectionButton
+            engine={engine}
+            display={display}
+            devices={devices}
+          />
           <IconButton label="Add" onClick={() => setIsAdding(true)}>
             <Plus />
           </IconButton>

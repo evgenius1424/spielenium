@@ -7,6 +7,7 @@ export function Pairing({
   count,
   onAdd,
   onCopy,
+  onOpenRoom,
 }: {
   url: string;
   code: string;
@@ -14,6 +15,7 @@ export function Pairing({
   count: number;
   onAdd: () => void;
   onCopy: () => void;
+  onOpenRoom: () => void;
 }) {
   return (
     <section className="absolute inset-0 grid animate-in place-items-center duration-500 fade-in">
@@ -55,6 +57,14 @@ export function Pairing({
               Copy link
             </button>
           </div>
+          <button
+            type="button"
+            onClick={onOpenRoom}
+            onDoubleClick={(event) => event.stopPropagation()}
+            className="mt-[3vmin] text-[2.2vmin] text-white/60 underline underline-offset-4 transition-colors hover:text-white"
+          >
+            Continue a room from another device
+          </button>
         </div>
       </div>
     </section>

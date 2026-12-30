@@ -13,6 +13,12 @@ Open the site on the big screen, scan the code with a phone, and tap what should
 
 The screen's address is `/CODE`. On the browser that owns the screen it reopens the screen, and everywhere else it opens the remote. Anyone with the link can control the room and change its content.
 
+## Moving the screen
+
+Open `/screen/CODE` on any device, or enter the code under **Continue a room from another device**. Several screens can show the same room, and each one copies the whole deck. Once a screen has every file, the device the content came from can be closed.
+
+A room has no server copy, so at least one device holding the content must be online when a new screen joins. Phones hold everything except originals over 50 MB.
+
 ## Adding content
 
 - On the phone, with the plus button.
