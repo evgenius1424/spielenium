@@ -195,6 +195,37 @@ test("the deck can be edited on the screen itself", async ({ browser }) => {
   await expect(screen.locator("body")).not.toContainText("bfcat");
 });
 
+test("a copied picture can be pasted and named", async ({ browser }) => {
+  const { screen, phone } = await pair(browser);
+  await pastePicture(screen, "red");
+  await screen.getByRole("textbox", { name: "Picture name" }).fill("Tiger");
+  await pastePicture(screen, "blue");
+  await expect(tile(phone, "Tiger")).toBeVisible();
+  await screen.getByRole("textbox", { name: "Picture name" }).fill("Lion");
+  await screen.keyboard.press("Enter");
+  await expect(tile(phone, "Lion")).toBeVisible();
+  await expect(phone.locator("[data-item]")).toHaveCount(2);
+
+  await phone.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await phone.evaluate(async () => {
+    const canvas = new OffscreenCanvas(300, 300);
+    canvas.getContext("2d")!.fillRect(0, 0, 300, 300);
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": await canvas.convertToBlob() }),
+    ]);
+  });
+  await phone.getByRole("button", { name: "Add", exact: true }).click();
+  await phone.getByRole("button", { name: "Paste" }).click();
+  await phone.getByRole("textbox", { name: "Picture name" }).fill("Fox");
+  await phone.getByRole("button", { name: "Save" }).click();
+  await screen.getByRole("button", { name: "Edit deck" }).click();
+  await expect(tile(screen, "Fox")).toBeVisible();
+  await pastePicture(screen, "green");
+  await screen.getByRole("button", { name: "Save" }).click();
+  await expect(tile(phone, "Picture 4")).toBeVisible();
+  await expect(phone.locator("[data-item]")).toHaveCount(4);
+});
+
 test("the command menu runs the show from a computer", async ({ browser }) => {
   const { screen, phone } = await pair(browser);
   await addWords(phone, ANIMALS.join("\n"));
@@ -264,6 +295,24 @@ test("content added on the screen reaches the phone and back", async ({
   await addWords(editor, "Parrot");
   await expect(tile(phone, "Parrot")).toBeVisible();
 });
+
+async function pastePicture(page: Page, color: string): Promise<void> {
+  await page.evaluate(async (fill) => {
+    const canvas = new OffscreenCanvas(400, 300);
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = fill;
+    context.fillRect(0, 0, 400, 300);
+    const data = new DataTransfer();
+    const blob = await canvas.convertToBlob({ type: "image/png" });
+    data.items.add(new File([blob], "image.png", { type: "image/png" }));
+    (document.activeElement ?? document.body).dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
+    );
+  }, color);
+  await expect(page.getByRole("textbox", { name: "Picture name" })).toHaveValue(
+    "",
+  );
+}
 
 async function pair(browser: Browser) {
   const screenContext = await browser.newContext({

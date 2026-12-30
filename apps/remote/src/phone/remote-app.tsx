@@ -1,4 +1,5 @@
 import {
+  ClipboardPaste,
   Eye,
   EyeOff,
   Keyboard as KeyboardIcon,
@@ -30,6 +31,7 @@ import { useWakeLock } from "../lib/use-wake-lock";
 import { AddSheet } from "../shared/add-sheet";
 import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
 import { copyLink, SCREEN_COPIED } from "../shared/copy-link";
+import { usePaste } from "../shared/use-paste";
 import { useAddContent } from "../shared/use-add-content";
 import { ConnectionButton } from "./connection-button";
 import { DeckMenu } from "./deck-menu";
@@ -78,6 +80,10 @@ export function Remote({
     () => localStorage.getItem(PAD_KEY) !== "off",
   );
   const { addFiles, addWords } = useAddContent(engine);
+  const { paste, nameSheet } = usePaste(engine, true, () => {
+    setIsAdding(false);
+    setOpenItemId(null);
+  });
 
   const items = useMemo(() => deck?.items ?? [], [deck]);
   const played = useMemo(() => new Set(room.played), [room.played]);
@@ -150,6 +156,7 @@ export function Remote({
 
   const actions: Action[] = [
     { label: "Add content", icon: Plus, run: () => setIsAdding(true) },
+    { label: "Paste picture or words", icon: ClipboardPaste, run: paste },
     ...(items.length > 0
       ? [
           {
@@ -364,7 +371,9 @@ export function Remote({
           setIsAdding(false);
           void addWords(text);
         }}
+        onPaste={paste}
       />
+      {nameSheet}
       <DeckSheet
         engine={engine}
         deck={deck}

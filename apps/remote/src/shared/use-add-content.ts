@@ -3,13 +3,14 @@ import { toast } from "sonner";
 
 import type { Engine } from "../core/engine";
 import { importFiles, parseList } from "../core/import";
+import type { Item } from "../core/types";
 
 export function useAddContent(engine: Engine) {
   const addFiles = useCallback(
-    async (files: File[]) => {
-      if (files.length === 0) return;
+    async (files: File[]): Promise<Item[]> => {
+      if (files.length === 0) return [];
       const id = toast.loading("Preparing your files…");
-      const { added, failed } = await importFiles(
+      const { added, failed, items } = await importFiles(
         files,
         (batch) => engine.addItems(batch.items, batch.blobs),
         (done, total) => {
@@ -19,6 +20,7 @@ export function useAddContent(engine: Engine) {
       const skipped = failed > 0 ? ` ${failed} couldn't be read.` : "";
       if (added > 0) toast.success(`Added ${added}.${skipped}`, { id });
       else toast.error(`Nothing was added.${skipped}`, { id });
+      return items;
     },
     [engine],
   );

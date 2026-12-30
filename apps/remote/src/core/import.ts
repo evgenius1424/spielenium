@@ -29,7 +29,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 const KEEP_ORIGINAL = new Set(["image/gif", "image/svg+xml"]);
 
 export type Batch = { items: Item[]; blobs: Map<string, Blob> };
-export type ImportResult = { added: number; failed: number };
+export type ImportResult = { added: number; failed: number; items: Item[] };
 type Source = { path: string; blob: Blob };
 
 export async function importFiles(
@@ -64,7 +64,7 @@ export async function importFiles(
   const ordered = stripSharedRoot(sources).sort((a, b) =>
     compareLabels(a.path, b.path),
   );
-  let added = direct.length;
+  const items = [...direct];
   for (let index = 0; index < ordered.length; index += IMPORT_BATCH) {
     onProgress(index, ordered.length);
     const batch: Batch = { items: [], blobs: new Map() };
@@ -78,10 +78,10 @@ export async function importFiles(
       else failed += 1;
     }
     if (batch.items.length > 0) await commit(batch);
-    added += batch.items.length;
+    items.push(...batch.items);
   }
   onProgress(ordered.length, ordered.length);
-  return { added, failed };
+  return { added: items.length, failed, items };
 }
 
 export function parseList(text: string): Item[] {
