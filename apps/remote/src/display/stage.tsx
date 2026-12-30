@@ -26,6 +26,20 @@ export function Stage({
   paused: boolean;
 }) {
   const { frames, isLoading } = useFrames(engine, item);
+  const [loaded, setLoaded] = useState<number | null>(null);
+  const current = frames.at(-1);
+  useEffect(() => {
+    const visible =
+      !blank &&
+      current &&
+      current.item.id === item?.id &&
+      (current.item.kind === "text" || loaded === current.key);
+    engine.report({
+      showing: visible ? current.item.id : null,
+      ...(visible ? { failed: null } : {}),
+    });
+    return () => engine.report({ showing: null });
+  }, [blank, current, engine, item?.id, loaded]);
 
   return (
     <div className="absolute inset-0">
@@ -38,6 +52,9 @@ export function Stage({
           <FrameView
             engine={engine}
             frame={frame}
+            ready={() => {
+              if (index === frames.length - 1) setLoaded(frame.key);
+            }}
             paused={paused || blank || index < frames.length - 1}
           />
         </div>
@@ -58,7 +75,9 @@ function FrameView({
   engine,
   frame,
   paused,
+  ready,
 }: {
+  ready: () => void;
   engine: Engine;
   frame: Frame;
   paused: boolean;
@@ -76,11 +95,19 @@ function FrameView({
         />
       )}
       {item.kind === "video" ? (
-        <VideoView engine={engine} item={item} url={url} paused={paused} />
+        <VideoView
+          engine={engine}
+          item={item}
+          url={url}
+          paused={paused}
+          ready={ready}
+        />
       ) : (
         <img
           src={url}
           alt=""
+          onLoad={ready}
+          onError={() => engine.report({ failed: item.id })}
           draggable={false}
           className="absolute inset-0 size-full object-contain"
         />
@@ -94,7 +121,9 @@ function VideoView({
   item,
   url,
   paused,
+  ready,
 }: {
+  ready: () => void;
   engine: Engine;
   item: Item;
   url: string;
@@ -129,6 +158,7 @@ function VideoView({
     <video
       ref={ref}
       src={url}
+      onLoadedData={ready}
       playsInline
       loop
       className="absolute inset-0 size-full object-contain"
@@ -164,7 +194,7 @@ function useFrames(engine: Engine, item: Item | null) {
       urls.current.set(key, created.splice(0));
       const frame = { key, item, url, backdrop };
       setFrames((current) => [...current.slice(-1), frame]);
-      engine.report({ showing: item.id, failed: null });
+
       settle = setTimeout(() => setFrames([frame]), FADE_MS);
     };
 

@@ -1,3 +1,4 @@
+import { createSocket } from "node:dgram";
 import { WebSocket, WebSocketServer } from "ws";
 
 type NostrEvent = { kind: number; tags: string[][] };
@@ -45,3 +46,25 @@ function matches(event: NostrEvent, filter: Filter): boolean {
       ),
     );
 }
+
+const stun = createSocket("udp4");
+stun.on("message", (request, peer) => {
+  if (
+    request.length < 20 ||
+    request.readUInt16BE() !== 1 ||
+    request.readUInt32BE(4) !== 0x2112a442 ||
+    peer.address !== "127.0.0.1"
+  )
+    return;
+  const reply = Buffer.alloc(32);
+  reply.writeUInt16BE(0x101);
+  reply.writeUInt16BE(12, 2);
+  request.copy(reply, 4, 4, 20);
+  reply.writeUInt16BE(0x20, 20);
+  reply.writeUInt16BE(8, 22);
+  reply.writeUInt16BE(1, 24);
+  reply.writeUInt16BE(peer.port ^ 0x2112, 26);
+  reply.writeUInt32BE(0x7f000001 ^ 0x2112a442, 28);
+  stun.send(reply, peer.port, peer.address);
+});
+stun.bind(PORT, "127.0.0.1");

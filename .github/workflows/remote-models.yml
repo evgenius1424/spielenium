@@ -1,0 +1,20 @@
+name: Remote protocol
+on:
+  pull_request:
+    paths:
+      - apps/remote/**
+      - .github/workflows/remote-models.yml
+  push:
+    branches: [main]
+    paths:
+      - apps/remote/**
+      - .github/workflows/remote-models.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo install --locked --version '=0.24.12' tla-checker
+      - run: bash apps/remote/spec/check.sh

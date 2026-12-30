@@ -1,28 +1,94 @@
 import { isNewer } from "./clock";
-import type { Clock, Deck, Item } from "./types";
+import type { Clock, Deck, RoomState } from "./types";
 
 const NEVER: Clock = { n: 0, by: "" };
 
 export function mergeDecks(a: Deck, b: Deck): Deck {
-  const [newer, older] = isNewer(b.clock, a.clock) ? [b, a] : [a, b];
-  const removed = new Set([...(newer.removed ?? []), ...(older.removed ?? [])]);
-  const named = isNewer(older.named ?? NEVER, newer.named ?? NEVER)
-    ? older
-    : newer;
-  const items = new Map(newer.items.map((item) => [item.id, item]));
-  for (const item of older.items) {
-    const known = items.get(item.id);
-    items.set(item.id, known ? latest(known, item) : item);
+  const newer = winner(
+    a,
+    b,
+    (d) => d.clock,
+    (d) => [d.owner],
+  );
+  const named = winner(
+    a,
+    b,
+    (d) => d.named ?? NEVER,
+    (d) => d.name,
+  );
+  const removed = new Set([...(a.removed ?? []), ...(b.removed ?? [])]);
+  const items = new Map<string, Deck["items"][number]>();
+  for (const item of [...a.items, ...b.items]) {
+    if (removed.has(item.id)) continue;
+    const old = items.get(item.id);
+    items.set(
+      item.id,
+      old
+        ? winner(
+            old,
+            item,
+            (i) => i.edited ?? NEVER,
+            (i) => i,
+          )
+        : item,
+    );
   }
   return {
-    ...newer,
+    id: newer.id,
     name: named.name,
-    named: named.named,
-    items: [...items.values()].filter((item) => !removed.has(item.id)),
-    removed: [...removed],
+    ...(named.named && { named: named.named }),
+    ...(newer.owner && { owner: newer.owner }),
+    clock: newer.clock,
+    removed: [...removed].sort(),
+    items: [...items.values()].sort(
+      (x, y) => (x.position ?? 0) - (y.position ?? 0) || compare(x.id, y.id),
+    ),
   };
 }
 
-function latest(a: Item, b: Item): Item {
-  return isNewer(b.edited ?? NEVER, a.edited ?? NEVER) ? b : a;
+export function mergeRooms(a: RoomState, b: RoomState): RoomState {
+  const head = winner(
+    a,
+    b,
+    (r) => r.clock,
+    (r) => [r.deckId, r.live, r.blank, r.paused],
+  );
+  const marks = new Map<string, NonNullable<RoomState["marks"]>[number]>();
+  for (const r of [a, b]) {
+    for (const mark of r.marks ??
+      r.played.map((id) => ({ id, value: true, clock: r.clock }))) {
+      const old = marks.get(mark.id);
+      marks.set(
+        mark.id,
+        old
+          ? winner(
+              old,
+              mark,
+              (m) => m.clock,
+              (m) => m.value,
+            )
+          : mark,
+      );
+    }
+  }
+  const sorted = [...marks.values()].sort((x, y) => compare(x.id, y.id));
+  return {
+    ...head,
+    marks: sorted,
+    played: sorted.filter((m) => m.value).map((m) => m.id),
+  };
+}
+
+function winner<T>(
+  a: T,
+  b: T,
+  clock: (value: T) => Clock,
+  key: (value: T) => unknown,
+) {
+  if (isNewer(clock(a), clock(b))) return a;
+  if (isNewer(clock(b), clock(a))) return b;
+  return JSON.stringify(key(a)) > JSON.stringify(key(b)) ? a : b;
+}
+function compare(a: string, b: string) {
+  return a === b ? 0 : a < b ? -1 : 1;
 }

@@ -421,25 +421,26 @@ async function pair(browser: Browser) {
 }
 
 async function addPictures(source: Page, phone: Page): Promise<void> {
-  const encoded = await source.evaluate(async (count) => {
-    const canvas = new OffscreenCanvas(1600, 1000);
+  const encoded = await source.evaluate((count) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1600;
+    canvas.height = 1000;
     const context = canvas.getContext("2d")!;
-    const pictures: number[][] = [];
+    const pictures: string[] = [];
     for (let index = 0; index < count; index += 1) {
       context.fillStyle = `hsl(${index * 3.6} 70% 50%)`;
       context.fillRect(0, 0, 1600, 1000);
       context.fillStyle = "white";
       context.font = "bold 400px sans-serif";
       context.fillText(String(index), 400, 640);
-      const blob = await canvas.convertToBlob({ type: "image/jpeg" });
-      pictures.push([...new Uint8Array(await blob.arrayBuffer())]);
+      pictures.push(canvas.toDataURL("image/jpeg").split(",")[1]!);
     }
     return pictures;
   }, PICTURES);
   const files = Object.fromEntries(
     encoded.map((bytes, index) => [
       `Game/${index % 2 ? "Land" : "Sea"}/animal_${String(index).padStart(3, "0")}.jpg`,
-      Uint8Array.from(bytes),
+      new Uint8Array(Buffer.from(bytes, "base64")),
     ]),
   );
   await phone.getByRole("button", { name: "Add content" }).click();

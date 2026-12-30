@@ -9,11 +9,17 @@ export function useAddContent(engine: Engine) {
   const addFiles = useCallback(
     async (files: File[]): Promise<Item[]> => {
       if (files.length === 0) return [];
+      let target = engine.getSnapshot().room.deckId;
       const id = toast.loading("Preparing your files…");
       const { added, restored, failed, items } = await importFiles(
         files,
         {
-          add: (batch) => engine.addItems(batch.items, batch.blobs),
+          add: (batch) =>
+            engine.addItems(
+              batch.items,
+              batch.blobs,
+              (target ??= engine.importTarget()),
+            ),
           restore: (decks) => engine.restoreDecks(decks),
         },
         (done, total) => {
