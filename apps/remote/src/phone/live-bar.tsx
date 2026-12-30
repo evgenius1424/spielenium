@@ -20,18 +20,50 @@ export function LiveBar({
   room,
   display,
   order,
+  best,
+  onShowBest,
+  children,
 }: {
   engine: Engine;
   item: Item | null;
   room: RoomState;
   display: Status | undefined;
   order: string[];
+  best: Item | null;
+  onShowBest: () => void;
+  children?: React.ReactNode;
 }) {
   const isDelivered = item !== null && display?.showing === item.id;
+  const hide = (
+    <Control
+      label={room.blank ? "Show again" : "Hide from screen"}
+      isActive={room.blank}
+      onClick={() => engine.setBlank(!room.blank)}
+      className={children ? "h-12 w-14 flex-none" : undefined}
+    >
+      {room.blank ? <Eye /> : <EyeOff />}
+    </Control>
+  );
   return (
     <footer className="border-t bg-card px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <div className="mb-3 flex h-12 items-center gap-3">
-        {item ? (
+      <div className="flex h-12 items-center gap-3">
+        {best ? (
+          <button
+            type="button"
+            data-testid="show-best"
+            onClick={onShowBest}
+            className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-2xl bg-primary px-4 has-[img]:pl-1.5 text-left text-lg font-semibold text-primary-foreground active:scale-[0.98]"
+          >
+            {best.kind !== "text" && (
+              <Thumb
+                engine={engine}
+                item={best}
+                className="size-9 shrink-0 rounded-xl bg-black/10"
+              />
+            )}
+            <span className="truncate">Show {best.label}</span>
+          </button>
+        ) : item ? (
           <>
             <Thumb
               engine={engine}
@@ -67,28 +99,27 @@ export function LiveBar({
           </>
         ) : (
           <p className="text-muted-foreground">
-            Tap to show. Hold for a private look.
+            {children
+              ? "Type a letter or tap to show."
+              : "Tap to show. Hold for a private look."}
           </p>
         )}
+        {children && <div className="ml-auto">{hide}</div>}
       </div>
-      <div className="flex gap-2">
-        <Control label="Previous" onClick={() => engine.step(-1, order)}>
-          <ChevronLeft />
-        </Control>
-        <Control
-          label={room.blank ? "Show again" : "Hide from screen"}
-          isActive={room.blank}
-          onClick={() => engine.setBlank(!room.blank)}
-        >
-          {room.blank ? <Eye /> : <EyeOff />}
-        </Control>
-        <Control label="Random" onClick={() => engine.random(order)}>
-          <Shuffle />
-        </Control>
-        <Control label="Next" onClick={() => engine.step(1, order)}>
-          <ChevronRight />
-        </Control>
-      </div>
+      {children || (
+        <div className="mt-3 flex gap-2">
+          <Control label="Previous" onClick={() => engine.step(-1, order)}>
+            <ChevronLeft />
+          </Control>
+          {hide}
+          <Control label="Random" onClick={() => engine.random(order)}>
+            <Shuffle />
+          </Control>
+          <Control label="Next" onClick={() => engine.step(1, order)}>
+            <ChevronRight />
+          </Control>
+        </div>
+      )}
     </footer>
   );
 }

@@ -1,5 +1,5 @@
-import { Plus, Search, X } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Keyboard as KeyboardIcon, Plus, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@repo/ui/components/button";
@@ -18,9 +18,15 @@ import { FilterChips } from "./filter-chips";
 import { ItemGrid } from "./item-grid";
 import { ItemSheet } from "./item-sheet";
 import { filterItems, groupsOf, type Sort } from "./filter";
+import { keyboardsFor } from "./keyboard";
 import { LiveBar } from "./live-bar";
+import { TypePad } from "./type-pad";
+import { useTyping } from "./use-typing";
 
 const SORT_KEY = "spielenium:sort";
+const PAD_KEY = "spielenium:type-pad";
+const PAD_MIN_ITEMS = 9;
+const isTouch = window.matchMedia("(pointer: coarse)").matches;
 
 let session: Engine | null = null;
 
@@ -40,23 +46,34 @@ function Remote({ engine }: { engine: Engine }) {
   );
   const [isAdding, setIsAdding] = useState(false);
   const [openItemId, setOpenItemId] = useState<string | null>(null);
-  const deferredQuery = useDeferredValue(query);
+  const [wantsPad, setWantsPad] = useState(
+    () => localStorage.getItem(PAD_KEY) !== "off",
+  );
   const { addFiles, addWords } = useAddContent(engine);
 
   const items = useMemo(() => deck?.items ?? [], [deck]);
   const played = useMemo(() => new Set(room.played), [room.played]);
   const groups = useMemo(() => groupsOf(items), [items]);
   const activeGroup = group && groups.includes(group) ? group : null;
-  const visible = useMemo(
-    () =>
+  const search = useCallback(
+    (text: string) =>
       filterItems(items, {
-        query: deferredQuery,
+        query: text,
         group: activeGroup,
         played: onlyFresh ? played : null,
         sort,
       }),
-    [items, deferredQuery, activeGroup, onlyFresh, played, sort],
+    [items, activeGroup, onlyFresh, played, sort],
   );
+  const pool = useMemo(() => search(""), [search]);
+  const visible = useMemo(() => search(query), [search, query]);
+  const best = query ? (visible[0] ?? null) : null;
+  const keyboards = useMemo(
+    () => (isTouch ? keyboardsFor(items, navigator.language) : []),
+    [items],
+  );
+  const canPad = keyboards.length > 0 && items.length >= PAD_MIN_ITEMS;
+  const hasPad = canPad && wantsPad;
   const order = useMemo(() => visible.map((item) => item.id), [visible]);
   const display = devices.find((device) => device.role === "display");
   const openItem = items.find((item) => item.id === openItemId) ?? null;
@@ -67,7 +84,31 @@ function Remote({ engine }: { engine: Engine }) {
   const show = (id: string) => {
     engine.show(id);
     navigator.vibrate?.(12);
+    setQuery("");
   };
+
+  const type = (key: string) =>
+    setQuery((current) => {
+      const next = current + key.toLowerCase();
+      return search(next).length > 0 ? next : current;
+    });
+  const erase = () => setQuery((current) => current.slice(0, -1));
+  const clear = () => setQuery("");
+  const showBest = () => best && show(best.id);
+
+  const togglePad = () => {
+    clear();
+    setWantsPad(!wantsPad);
+    localStorage.setItem(PAD_KEY, wantsPad ? "off" : "on");
+  };
+
+  useTyping({
+    query,
+    onType: type,
+    onErase: erase,
+    onClear: clear,
+    onSubmit: showBest,
+  });
 
   const changeSort = (next: Sort) => {
     setSort(next);
@@ -108,16 +149,29 @@ function Remote({ engine }: { engine: Engine }) {
             <SearchField
               value={query}
               onChange={setQuery}
+              onSubmit={showBest}
               onClose={() => {
                 setQuery("");
                 setIsSearching(false);
               }}
             />
+          ) : query ? (
+            <QueryPill query={query} count={visible.length} onClear={clear} />
           ) : (
             <>
-              <IconButton label="Search" onClick={() => setIsSearching(true)}>
-                <Search />
-              </IconButton>
+              {canPad ? (
+                <IconButton
+                  label="Keyboard"
+                  aria-pressed={wantsPad}
+                  onClick={togglePad}
+                >
+                  <KeyboardIcon />
+                </IconButton>
+              ) : (
+                <IconButton label="Search" onClick={() => setIsSearching(true)}>
+                  <Search />
+                </IconButton>
+              )}
               <FilterChips
                 groups={groups}
                 group={activeGroup}
@@ -141,7 +195,8 @@ function Remote({ engine }: { engine: Engine }) {
           live={room.live}
           delivered={display?.showing === room.live}
           played={played}
-          hasRail={sort === "label" && !deferredQuery}
+          hasRail={sort === "label" && !query && !hasPad}
+          query={query}
           onShow={show}
           onOpen={setOpenItemId}
         />
@@ -154,7 +209,19 @@ function Remote({ engine }: { engine: Engine }) {
           room={room}
           display={display}
           order={order}
-        />
+          best={best}
+          onShowBest={showBest}
+        >
+          {hasPad && (
+            <TypePad
+              keyboards={keyboards}
+              items={pool}
+              query={query}
+              onType={type}
+              onErase={erase}
+            />
+          )}
+        </LiveBar>
       )}
 
       <AddSheet
@@ -196,13 +263,47 @@ function IconButton({
   );
 }
 
+function QueryPill({
+  query,
+  count,
+  onClear,
+}: {
+  query: string;
+  count: number;
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex h-11 flex-1 items-center gap-3 rounded-full bg-secondary pr-1 pl-5">
+      <span
+        className="truncate text-xl font-semibold uppercase"
+        data-testid="query"
+      >
+        {query}
+      </span>
+      <span className="text-muted-foreground tabular-nums">
+        {count === 1 ? "1 match" : `${count} matches`}
+      </span>
+      <button
+        type="button"
+        aria-label="Clear"
+        onClick={onClear}
+        className="ml-auto grid size-9 place-items-center rounded-full"
+      >
+        <X className="size-5" />
+      </button>
+    </div>
+  );
+}
+
 function SearchField({
   value,
   onChange,
+  onSubmit,
   onClose,
 }: {
   value: string;
   onChange: (value: string) => void;
+  onSubmit: () => void;
   onClose: () => void;
 }) {
   return (
@@ -212,6 +313,8 @@ function SearchField({
         autoFocus
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => event.key === "Enter" && onSubmit()}
+        enterKeyHint="go"
         placeholder="A letter or two is enough"
         aria-label="Search"
         autoCorrect="off"
