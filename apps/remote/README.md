@@ -30,6 +30,10 @@ Every device can edit at the same time, also while offline. Additions, removals 
 
 Phones skip originals over 50 MB and keep only the preview.
 
+## Pasting
+
+Press `⌘V` or `Ctrl V` anywhere on the screen or the remote, or use **Paste** under Add content. A copied picture or screenshot asks for its name right away. Text becomes one item per line.
+
 ## Finding an item fast
 
 - With nine or more items, the phone keeps its own keyboard open. Two letters are usually enough, bright keys lead to a match, and keys without any match are ignored.

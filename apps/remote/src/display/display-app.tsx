@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 
 import {
+  ClipboardPaste,
   Expand,
   Eye,
   EyeOff,
@@ -29,6 +30,7 @@ import { CodeForm } from "../phone/code-form";
 import { copyLink, SCREEN_COPIED } from "../shared/copy-link";
 import { Sheet } from "../shared/sheet";
 import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
+import { usePaste } from "../shared/use-paste";
 import { useAddContent } from "../shared/use-add-content";
 import { Overlay } from "./overlay";
 import { Pairing } from "./pairing";
@@ -70,7 +72,9 @@ export default function DisplayApp() {
   useWakeLock();
   useKeyboard();
 
-  usePaste(addFiles, addWords);
+  const { paste, nameSheet } = usePaste(engine, !isEditing, () =>
+    setIsAdding(false),
+  );
 
   const drop = (event: React.DragEvent) => {
     event.preventDefault();
@@ -86,6 +90,7 @@ export default function DisplayApp() {
 
   const actions: Action[] = [
     { label: "Add content", icon: Plus, run: () => setIsAdding(true) },
+    { label: "Paste picture or words", icon: ClipboardPaste, run: paste },
     {
       label: "Edit deck",
       icon: ListChecks,
@@ -191,6 +196,7 @@ export default function DisplayApp() {
           setIsAdding(false);
           void addWords(text);
         }}
+        onPaste={paste}
       >
         <button
           type="button"
@@ -203,6 +209,7 @@ export default function DisplayApp() {
           See and edit everything in the deck
         </button>
       </AddSheet>
+      {nameSheet}
       <Sheet
         open={isOpeningRoom}
         onOpenChange={setIsOpeningRoom}
@@ -289,22 +296,6 @@ function useKeyboard(): void {
     window.addEventListener("keydown", press);
     return () => window.removeEventListener("keydown", press);
   }, []);
-}
-
-function usePaste(
-  onFiles: (files: File[]) => Promise<void>,
-  onWords: (text: string) => Promise<void>,
-): void {
-  useEffect(() => {
-    const paste = (event: ClipboardEvent) => {
-      if (isTyping(event.target)) return;
-      const files = [...(event.clipboardData?.files ?? [])];
-      if (files.length > 0) void onFiles(files);
-      else void onWords(event.clipboardData?.getData("text/plain") ?? "");
-    };
-    window.addEventListener("paste", paste);
-    return () => window.removeEventListener("paste", paste);
-  }, [onFiles, onWords]);
 }
 
 function isTyping(target: EventTarget | null): boolean {
