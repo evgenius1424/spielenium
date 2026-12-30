@@ -1,0 +1,32 @@
+# Spielenium Remote
+
+Open the site on the big screen, scan the code with a phone, and tap what should be shown.
+
+## How it works
+
+- **No backend.** The phone and the screen talk directly over WebRTC data channels.
+- **Signalling is redundant.** The devices find each other through public Nostr relays and public MQTT brokers at the same time. Relays only see encrypted handshakes.
+- **Content lives on the devices.** Decks and files are kept in IndexedDB. The screen copies the whole deck, so a tap only sends an id.
+- **The newest state wins.** Every device holds the full room state with a logical clock and exchanges it on each connection.
+
+## Deck formats
+
+- Photos and videos
+- ZIP, where folders become categories
+- Text, one phrase per line, with `# Category` headings
+- JSON, `{ "items": [{ "name": "Cat", "url": "https://…/cat.jpg", "group": "Animals" }] }`
+
+## Strict networks
+
+Guest Wi-Fi and some mobile networks block direct connections. Create a TURN key in the Cloudflare dashboard under Realtime, then set these on the Vercel project:
+
+- `TURN_KEY_ID`
+- `TURN_KEY_API_TOKEN`
+
+## Screen keyboard
+
+| Key                         | Action         |
+| --------------------------- | -------------- |
+| `→` `←` `PageDown` `PageUp` | Next, previous |
+| `B` or `.`                  | Black screen   |
+| `F` or `Enter`              | Full screen    |
