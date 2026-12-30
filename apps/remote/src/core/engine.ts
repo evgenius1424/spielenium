@@ -39,6 +39,11 @@ export type Snapshot = {
   stored: number;
 };
 
+export type Removal = {
+  deckId: string;
+  entries: { item: Item; index: number; wasPlayed: boolean }[];
+};
+
 export type EngineOptions = {
   code: string;
   role: Role;
@@ -212,15 +217,45 @@ export class Engine {
     });
   }
 
-  removeItem(itemId: string): void {
+  removeItems(itemIds: string[]): Removal | null {
     const deck = this.currentDeck();
-    if (!deck) return;
+    const gone = new Set(itemIds);
+    const entries = (deck?.items ?? []).flatMap((item, index) =>
+      gone.has(item.id)
+        ? [{ item, index, wasPlayed: this.room.played.includes(item.id) }]
+        : [],
+    );
+    if (!deck || entries.length === 0) return null;
     this.editDeck(deck.id, (current) => ({
       ...current,
-      items: current.items.filter((item) => item.id !== itemId),
-      removed: [...(current.removed ?? []), itemId],
+      items: current.items.filter((item) => !gone.has(item.id)),
+      removed: [
+        ...(current.removed ?? []),
+        ...entries.map(({ item }) => item.id),
+      ],
     }));
-    if (this.room.live === itemId) this.updateRoom({ live: null });
+    if (this.room.live && gone.has(this.room.live)) {
+      this.updateRoom({ live: null });
+    }
+    return { deckId: deck.id, entries };
+  }
+
+  undoRemoval({ deckId, entries }: Removal): void {
+    const restored = entries.map((entry) => ({
+      ...entry,
+      item: { ...entry.item, id: createId() },
+    }));
+    this.editDeck(deckId, (deck) => {
+      const items = [...deck.items];
+      restored.forEach(({ item, index }) => items.splice(index, 0, item));
+      return { ...deck, items };
+    });
+    const played = restored.filter(({ wasPlayed }) => wasPlayed);
+    if (played.length > 0) {
+      this.updateRoom({
+        played: [...this.room.played, ...played.map(({ item }) => item.id)],
+      });
+    }
   }
 
   renameItem(itemId: string, label: string): void {

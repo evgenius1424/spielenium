@@ -5,12 +5,21 @@ import { cn } from "@repo/ui/lib/utils";
 
 import type { Engine } from "../core/engine";
 import type { Item } from "../core/types";
+import { isDesktop } from "../lib/device";
 import { useBlobUrl } from "../lib/use-blob-url";
 import { letterOf } from "./filter";
 import { LetterRail } from "./letter-rail";
 import { usePress } from "./use-press";
+import type { SelectMode } from "./use-selection";
 
 const RAIL_MIN_ITEMS = 24;
+const GRID_ID = "item-grid";
+
+export function gridColumns(): number {
+  const grid = document.getElementById(GRID_ID);
+  if (!grid) return 1;
+  return getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+}
 
 export function ItemGrid({
   engine,
@@ -20,6 +29,9 @@ export function ItemGrid({
   played,
   hasRail,
   query,
+  selected,
+  cursor,
+  onSelect,
   onShow,
   onOpen,
 }: {
@@ -30,6 +42,9 @@ export function ItemGrid({
   played: Set<string>;
   hasRail: boolean;
   query: string;
+  selected: string[];
+  cursor: string | null;
+  onSelect: (id: string, mode: SelectMode) => void;
   onShow: (id: string) => void;
   onOpen: (id: string) => void;
 }) {
@@ -43,10 +58,26 @@ export function ItemGrid({
     else if (live) scrollTo(scrollRef.current, live, "nearest");
   }, [live, query]);
 
+  useEffect(() => {
+    if (cursor) scrollTo(scrollRef.current, cursor, "nearest");
+  }, [cursor]);
+
+  const select = (event: React.MouseEvent) => {
+    const id = (event.target as Element)
+      .closest("[data-item]")
+      ?.getAttribute("data-item");
+    if (!id || !isDesktop) return;
+    const isToggle = event.metaKey || event.ctrlKey;
+    onSelect(id, event.shiftKey ? "range" : isToggle ? "toggle" : "single");
+    if (event.shiftKey || isToggle) event.stopPropagation();
+  };
+
   return (
     <div className="relative min-h-0 flex-1">
       <div
         ref={scrollRef}
+        id={GRID_ID}
+        onClickCapture={select}
         className={cn(
           "no-scrollbar grid h-full auto-rows-min gap-2 overflow-y-auto overscroll-contain px-3 pt-1 pb-4",
           isTextOnly
@@ -62,6 +93,7 @@ export function ItemGrid({
             item={item}
             state={item.id !== live ? "idle" : delivered ? "live" : "sending"}
             isPlayed={played.has(item.id)}
+            isSelected={selected.includes(item.id)}
             onShow={onShow}
             onOpen={onOpen}
           />
@@ -91,6 +123,7 @@ const Tile = memo(function Tile({
   item,
   state,
   isPlayed,
+  isSelected,
   onShow,
   onOpen,
 }: {
@@ -98,6 +131,7 @@ const Tile = memo(function Tile({
   item: Item;
   state: TileState;
   isPlayed: boolean;
+  isSelected: boolean;
   onShow: (id: string) => void;
   onOpen: (id: string) => void;
 }) {
@@ -112,9 +146,10 @@ const Tile = memo(function Tile({
       type="button"
       data-item={item.id}
       data-state={state}
+      data-selected={isSelected}
       aria-current={state !== "idle"}
       className={cn(
-        "relative scroll-my-3 overflow-hidden rounded-xl bg-card text-left outline-2 outline-offset-2 outline-transparent transition-[opacity,scale] active:scale-95",
+        "relative scroll-my-3 after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:border-3 after:border-white after:opacity-0 data-[selected=true]:opacity-100 data-[selected=true]:after:opacity-100 overflow-hidden rounded-xl bg-card text-left outline-2 outline-offset-2 outline-transparent transition-[opacity,scale] active:scale-95",
         isDimmed && "opacity-40",
         state === "live" && "outline-live",
         state === "sending" && "animate-pulse outline-live/50",

@@ -1,5 +1,5 @@
 import { Pencil, RotateCcw, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "@repo/ui/components/button";
 
@@ -14,6 +14,8 @@ export function ItemSheet({
   description,
   isPlayed,
   onShow,
+  onStep,
+  onRemove,
   onClose,
 }: {
   engine: Engine;
@@ -21,6 +23,8 @@ export function ItemSheet({
   description: string;
   isPlayed: boolean;
   onShow: (id: string) => void;
+  onStep: (direction: 1 | -1) => void;
+  onRemove: (id: string) => void;
   onClose: () => void;
 }) {
   const [shown, setShown] = useState<Item | null>(item);
@@ -40,6 +44,8 @@ export function ItemSheet({
           item={shown}
           isPlayed={isPlayed}
           onShow={onShow}
+          onStep={onStep}
+          onRemove={onRemove}
           onClose={onClose}
         />
       )}
@@ -52,20 +58,50 @@ function Body({
   item,
   isPlayed,
   onShow,
+  onStep,
+  onRemove,
   onClose,
 }: {
   engine: Engine;
   item: Item;
   isPlayed: boolean;
   onShow: (id: string) => void;
+  onStep: (direction: 1 | -1) => void;
+  onRemove: (id: string) => void;
   onClose: () => void;
 }) {
   const url = useBlobUrl(engine, item.media?.hash) ?? item.url;
+
+  const name = useRef<HTMLInputElement>(null);
 
   const act = (action: () => void) => () => {
     action();
     onClose();
   };
+
+  const press = useEffectEvent((event: KeyboardEvent) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (target?.closest("input, video")) return;
+    if (event.key === "Enter" && target?.closest("button")) return;
+    const action = {
+      ArrowLeft: () => onStep(-1),
+      ArrowRight: () => onStep(1),
+      Delete: () => onRemove(item.id),
+      Backspace: () => onRemove(item.id),
+      Enter: act(() => onShow(item.id)),
+      F2: () => name.current?.select(),
+    }[event.key];
+    if (!action) return;
+    event.preventDefault();
+    if (!event.repeat || event.key.startsWith("Arrow")) action();
+  });
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => press(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   const rename = (event: React.FocusEvent<HTMLInputElement>) => {
     const label = event.target.value.trim();
@@ -99,6 +135,7 @@ function Body({
       <label className="mt-3 flex h-14 items-center gap-3 rounded-2xl border bg-card px-4 focus-within:border-white/40">
         <Pencil className="size-5 shrink-0 text-muted-foreground" />
         <input
+          ref={name}
           defaultValue={item.label}
           aria-label="Name"
           autoComplete="off"
@@ -114,7 +151,7 @@ function Body({
         <Secondary onClick={act(() => engine.togglePlayed(item.id))}>
           <RotateCcw /> {isPlayed ? "Not shown" : "Skip"}
         </Secondary>
-        <Secondary onClick={act(() => engine.removeItem(item.id))}>
+        <Secondary onClick={act(() => onRemove(item.id))}>
           <Trash2 /> Remove
         </Secondary>
       </div>

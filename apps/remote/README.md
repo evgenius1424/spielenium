@@ -40,6 +40,17 @@ Press `⌘V` or `Ctrl V` anywhere on the screen or the remote, or use **Paste** 
 - Tap a result or **Show …** to put it on the screen. The search clears itself, ready for the next name.
 - On a computer, open the remote link and just type. `Enter` shows the first match and `Esc` clears.
 
+## Editor keys
+
+| Key                        | Action                                                |
+| -------------------------- | ----------------------------------------------------- |
+| Arrows, `Home`, `End`      | Move the selection, with `Shift` to extend it         |
+| `Enter`                    | Show the item, or open it in the editor on the screen |
+| `Space`                    | Preview, then `←` `→` to browse and `F2` to rename    |
+| `Delete` or `Backspace`    | Remove the selection                                  |
+| `⌘Z` or `Ctrl Z`           | Undo a removal                                        |
+| `⌘A`, `⌘` or `Shift` click | Select several items                                  |
+
 ## Command menu
 
 `⌘K` or `Ctrl K` opens it on a computer. On the remote it finds items and runs commands. On the screen it only has commands, so names never appear in front of the players.

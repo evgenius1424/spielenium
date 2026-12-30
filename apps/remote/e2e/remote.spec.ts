@@ -195,6 +195,49 @@ test("the deck can be edited on the screen itself", async ({ browser }) => {
   await expect(screen.locator("body")).not.toContainText("bfcat");
 });
 
+test("the editor works from the keyboard", async ({ browser }) => {
+  const { screen, phone } = await pair(browser);
+  await addWords(phone, "Ant\nBear\nCat\nDog\nEagle");
+  await screen.getByRole("button", { name: "Edit deck" }).click();
+  await expect(screen.locator("[data-item]")).toHaveCount(5);
+  const items = phone.locator("[data-item]");
+  const selected = screen.locator("[data-selected=true]");
+
+  await screen.keyboard.press("ArrowRight");
+  await screen.keyboard.press("ArrowRight");
+  await expect(selected).toHaveText(["Bear"]);
+  await screen.keyboard.press("Backspace");
+  await expect(items).toHaveText(["Ant", "Cat", "Dog", "Eagle"]);
+  await expect(selected).toHaveText(["Cat"]);
+  await screen.keyboard.press("ControlOrMeta+z");
+  await expect(items).toHaveText(["Ant", "Bear", "Cat", "Dog", "Eagle"]);
+
+  await screen.keyboard.press("Shift+ArrowRight");
+  await expect(selected).toHaveText(["Cat", "Dog"]);
+  await screen.keyboard.press("Delete");
+  await expect(items).toHaveText(["Ant", "Bear", "Eagle"]);
+  await screen.getByRole("button", { name: "Undo" }).click();
+  await expect(items).toHaveCount(5);
+
+  await tile(screen, "Ant").click();
+  await screen.keyboard.press("ArrowRight");
+  await expect(screen.getByRole("dialog")).toContainText("Bear");
+  await screen.keyboard.press("F2");
+  await screen.keyboard.type("Panda");
+  await screen.keyboard.press("Enter");
+  await expect(tile(phone, "Panda")).toBeVisible();
+  await screen.keyboard.press("Escape");
+  await expect(screen.getByRole("dialog")).toBeHidden();
+
+  await screen.keyboard.type("ea");
+  await screen.keyboard.press("Backspace");
+  await screen.keyboard.press("Backspace");
+  await screen.keyboard.press("Backspace");
+  await expect(items).toHaveCount(5);
+  await screen.keyboard.press("Escape");
+  await expect(screen.getByRole("button", { name: "Done" })).toBeHidden();
+});
+
 test("a copied picture can be pasted and named", async ({ browser }) => {
   const { screen, phone } = await pair(browser);
   await pastePicture(screen, "red");

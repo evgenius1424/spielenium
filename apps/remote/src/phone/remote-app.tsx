@@ -16,13 +16,13 @@ import {
   SkipForward,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@repo/ui/components/button";
 import { Toaster } from "@repo/ui/components/sonner";
 
-import type { Engine } from "../core/engine";
+import type { Engine, Removal } from "../core/engine";
 import { readDrop } from "../core/drop";
 import { openSession, remoteUrl, screenUrl } from "../core/session";
 import { isDesktop, isTouch } from "../lib/device";
@@ -38,17 +38,19 @@ import { DeckMenu } from "./deck-menu";
 import { combineDisplays } from "./displays";
 import { DeckSheet, type DeckTask } from "./deck-sheet";
 import { FilterChips } from "./filter-chips";
-import { ItemGrid } from "./item-grid";
+import { gridColumns, ItemGrid } from "./item-grid";
 import { ItemSheet } from "./item-sheet";
 import { filterItems, groupsOf, type Sort } from "./filter";
 import { keyboardsFor } from "./keyboard";
 import { LiveBar } from "./live-bar";
 import { TypePad } from "./type-pad";
+import { neighbour, useSelection } from "./use-selection";
 import { useTyping } from "./use-typing";
 
 const SORT_KEY = "spielenium:sort";
 const PAD_KEY = "spielenium:type-pad";
 const PAD_MIN_ITEMS = 9;
+const UNDO_TOAST = "undo";
 
 let session: Engine | null = null;
 
@@ -109,6 +111,8 @@ export function Remote({
   const canPad = keyboards.length > 0 && items.length >= PAD_MIN_ITEMS;
   const hasPad = canPad && wantsPad;
   const order = useMemo(() => visible.map((item) => item.id), [visible]);
+  const selection = useSelection(order, room.live);
+  const removals = useRef<Removal[]>([]);
   const display = combineDisplays(
     engine.role === "display" ? [self, ...devices] : devices,
     room.live,
@@ -125,14 +129,63 @@ export function Remote({
     onExit?.();
   };
 
-  const type = (key: string) =>
+  const type = (key: string) => {
+    selection.clear();
     setQuery((current) => {
       const next = current + key.toLowerCase();
       return search(next).length > 0 ? next : current;
     });
-  const erase = () => setQuery((current) => current.slice(0, -1));
+  };
+  const erase = () => {
+    selection.clear();
+    setQuery((current) => current.slice(0, -1));
+  };
   const clear = () => setQuery("");
   const showBest = () => best && show(best.id);
+
+  const undo = () => {
+    const removal = removals.current.pop();
+    if (!removal) return;
+    engine.undoRemoval(removal);
+    toast.success("Brought back.", { id: UNDO_TOAST });
+  };
+
+  const remove = (ids: string[]) => {
+    const removal = engine.removeItems(ids);
+    if (!removal) return;
+    removals.current.push(removal);
+    const next = neighbour(order, ids);
+    if (isDesktop && next) selection.select(next, "single");
+    else selection.clear();
+    toast(`Removed ${removal.entries.length}.`, {
+      id: UNDO_TOAST,
+      action: { label: "Undo", onClick: undo },
+    });
+  };
+
+  const removeOpen = (id: string) => {
+    setOpenItemId(neighbour(order, [id]));
+    remove([id]);
+  };
+
+  const stepOpen = (direction: 1 | -1) => {
+    const next = order[order.indexOf(openItemId ?? "") + direction];
+    if (!next) return;
+    setOpenItemId(next);
+    if (isDesktop) selection.select(next, "single");
+  };
+
+  const submit = () => {
+    if (!selection.cursor) showBest();
+    else if (onExit) setOpenItemId(selection.cursor);
+    else show(selection.cursor);
+  };
+
+  const escape = () => {
+    if (query) clear();
+    else if (selection.ids.length > 0) selection.clear();
+    else onExit?.();
+  };
 
   const togglePad = () => {
     clear();
@@ -142,11 +195,17 @@ export function Remote({
 
   useTyping({
     query,
+    hasSelection: selection.ids.length > 0,
     onType: type,
     onErase: erase,
-    onClear: clear,
-    onSubmit: showBest,
-    onExit,
+    onEscape: escape,
+    onSubmit: submit,
+    onPreview: () => setOpenItemId(selection.cursor),
+    onMove: (move, isExtending) =>
+      selection.move(move, gridColumns(), isExtending),
+    onSelectAll: selection.selectAll,
+    onRemove: () => remove(selection.ids),
+    onUndo: undo,
   });
 
   const changeSort = (next: Sort) => {
@@ -280,6 +339,12 @@ export function Remote({
                 setIsSearching(false);
               }}
             />
+          ) : selection.ids.length > 1 ? (
+            <SelectionPill
+              count={selection.ids.length}
+              onRemove={() => remove(selection.ids)}
+              onClear={selection.clear}
+            />
           ) : query ? (
             <QueryPill query={query} count={visible.length} onClear={clear} />
           ) : (
@@ -332,6 +397,9 @@ export function Remote({
           played={played}
           hasRail={sort === "label" && !query && !hasPad}
           query={query}
+          selected={selection.ids}
+          cursor={selection.cursor}
+          onSelect={selection.select}
           onShow={onExit ? setOpenItemId : show}
           onOpen={setOpenItemId}
         />
@@ -398,6 +466,8 @@ export function Remote({
         }
         isPlayed={openItem !== null && played.has(openItem.id)}
         onShow={show}
+        onStep={stepOpen}
+        onRemove={removeOpen}
         onClose={() => setOpenItemId(null)}
       />
       {!onExit && <Toaster theme="dark" position="top-center" />}
@@ -417,6 +487,37 @@ function IconButton({
       className="size-11 rounded-full [&_svg]:size-5"
       {...props}
     />
+  );
+}
+
+function SelectionPill({
+  count,
+  onRemove,
+  onClear,
+}: {
+  count: number;
+  onRemove: () => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex h-11 flex-1 items-center gap-3 rounded-full bg-secondary pr-1 pl-5 font-medium">
+      {count} selected
+      <Button
+        variant="destructive"
+        onClick={onRemove}
+        className="ml-auto h-9 rounded-full px-4"
+      >
+        Remove
+      </Button>
+      <button
+        type="button"
+        aria-label="Clear selection"
+        onClick={onClear}
+        className="grid size-9 place-items-center rounded-full"
+      >
+        <X className="size-5" />
+      </button>
+    </div>
   );
 }
 
