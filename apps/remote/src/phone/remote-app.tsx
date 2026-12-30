@@ -1,4 +1,18 @@
-import { Keyboard as KeyboardIcon, Plus, Search, X } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Keyboard as KeyboardIcon,
+  Layers,
+  Link,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -7,13 +21,17 @@ import { Toaster } from "@repo/ui/components/sonner";
 
 import type { Engine } from "../core/engine";
 import { readDrop } from "../core/drop";
-import { openSession } from "../core/session";
+import { openSession, remoteUrl } from "../core/session";
+import { isDesktop, isTouch } from "../lib/device";
 import { useSnapshot } from "../lib/use-engine";
 import { useWakeLock } from "../lib/use-wake-lock";
 import { AddSheet } from "../shared/add-sheet";
+import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
+import { copyLink } from "../shared/copy-link";
 import { useAddContent } from "../shared/use-add-content";
 import { ConnectionButton } from "./connection-button";
 import { DeckMenu } from "./deck-menu";
+import { DeckSheet, type DeckTask } from "./deck-sheet";
 import { FilterChips } from "./filter-chips";
 import { ItemGrid } from "./item-grid";
 import { ItemSheet } from "./item-sheet";
@@ -26,7 +44,6 @@ import { useTyping } from "./use-typing";
 const SORT_KEY = "spielenium:sort";
 const PAD_KEY = "spielenium:type-pad";
 const PAD_MIN_ITEMS = 9;
-const isTouch = window.matchMedia("(pointer: coarse)").matches;
 
 let session: Engine | null = null;
 
@@ -45,6 +62,8 @@ function Remote({ engine }: { engine: Engine }) {
     () => (localStorage.getItem(SORT_KEY) as Sort | null) ?? "label",
   );
   const [isAdding, setIsAdding] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [deckTask, setDeckTask] = useState<DeckTask | null>(null);
   const [openItemId, setOpenItemId] = useState<string | null>(null);
   const [wantsPad, setWantsPad] = useState(
     () => localStorage.getItem(PAD_KEY) !== "off",
@@ -115,6 +134,61 @@ function Remote({ engine }: { engine: Engine }) {
     localStorage.setItem(SORT_KEY, next);
   };
 
+  const actions: Action[] = [
+    { label: "Add content", icon: Plus, run: () => setIsAdding(true) },
+    ...(items.length > 0
+      ? [
+          {
+            label: room.blank ? "Show the screen again" : "Black screen",
+            icon: room.blank ? Eye : EyeOff,
+            run: () => engine.setBlank(!room.blank),
+          },
+          {
+            label: "Show a random one",
+            icon: Shuffle,
+            run: () => engine.random(order),
+          },
+          {
+            label: "Show next",
+            icon: SkipForward,
+            run: () => engine.step(1, order),
+          },
+          {
+            label: "Show previous",
+            icon: SkipBack,
+            run: () => engine.step(-1, order),
+          },
+          {
+            label: "Mark all as not shown",
+            icon: RotateCcw,
+            run: () => engine.resetPlayed(),
+          },
+        ]
+      : []),
+    ...decks
+      .filter(({ id }) => id !== deck?.id)
+      .map(({ id, name }) => ({
+        label: `Open deck ${name}`,
+        icon: Layers,
+        run: () => engine.present(id),
+      })),
+    { label: "New deck", icon: Layers, run: () => setDeckTask("create") },
+    ...(deck
+      ? [
+          {
+            label: "Rename deck",
+            icon: Pencil,
+            run: () => setDeckTask("rename"),
+          },
+        ]
+      : []),
+    {
+      label: "Copy link",
+      icon: Link,
+      run: () => void copyLink(remoteUrl(engine.code)),
+    },
+  ];
+
   if (!ready) return null;
 
   return (
@@ -133,7 +207,7 @@ function Remote({ engine }: { engine: Engine }) {
           decks={decks}
           sort={sort}
           onSortChange={changeSort}
-          onAdd={() => setIsAdding(true)}
+          onTask={setDeckTask}
         />
         <div className="ml-auto flex items-center gap-1">
           <ConnectionButton engine={engine} devices={devices} />
@@ -167,6 +241,16 @@ function Remote({ engine }: { engine: Engine }) {
                 >
                   <KeyboardIcon />
                 </IconButton>
+              ) : isDesktop ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => setIsMenuOpen(true)}
+                  className="h-11 gap-3 rounded-full px-4 text-[15px]"
+                >
+                  <Search className="size-5" />
+                  Search
+                  <MenuKeys />
+                </Button>
               ) : (
                 <IconButton label="Search" onClick={() => setIsSearching(true)}>
                   <Search />
@@ -235,6 +319,22 @@ function Remote({ engine }: { engine: Engine }) {
           setIsAdding(false);
           void addWords(text);
         }}
+      />
+      <DeckSheet
+        engine={engine}
+        deck={deck}
+        task={deckTask}
+        onClose={() => setDeckTask(null)}
+        onCreated={() => setIsAdding(true)}
+      />
+      <CommandMenu
+        engine={engine}
+        open={isMenuOpen}
+        onOpenChange={setIsMenuOpen}
+        placeholder="Search your deck or run a command"
+        actions={actions}
+        search={search}
+        onShow={show}
       />
       <ItemSheet
         engine={engine}
@@ -335,7 +435,7 @@ function SearchField({
 
 function EmptyDeck({ onAdd }: { onAdd: () => void }) {
   return (
-    <section className="flex flex-1 flex-col justify-end px-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <section className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-end px-6 lg:justify-center pb-[max(2rem,env(safe-area-inset-bottom))]">
       <h1 className="text-3xl leading-tight font-semibold tracking-tight text-balance">
         What goes on the screen?
       </h1>

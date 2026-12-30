@@ -12,6 +12,7 @@ import { cn } from "@repo/ui/lib/utils";
 
 import type { Engine } from "../core/engine";
 import type { Item, RoomState, Status } from "../core/types";
+import { isDesktop } from "../lib/device";
 import { Thumb } from "./item-grid";
 
 export function LiveBar({
@@ -45,8 +46,13 @@ export function LiveBar({
     </Control>
   );
   return (
-    <footer className="border-t bg-card px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <div className="flex h-12 items-center gap-3">
+    <footer
+      className={cn(
+        !children && "lg:flex lg:items-center lg:justify-between lg:gap-8",
+        "border-t bg-card px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+      )}
+    >
+      <div className="flex h-12 min-w-0 flex-1 items-center gap-3">
         {best ? (
           <button
             type="button"
@@ -101,13 +107,15 @@ export function LiveBar({
           <p className="text-muted-foreground">
             {children
               ? "Type a letter or tap to show."
-              : "Tap to show. Hold for a private look."}
+              : isDesktop
+                ? "Type a name and press Enter, or click to show."
+                : "Tap to show. Hold for a private look."}
           </p>
         )}
         {children && <div className="ml-auto">{hide}</div>}
       </div>
       {children || (
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex gap-2 lg:mt-0 lg:w-96">
           <Control label="Previous" onClick={() => engine.step(-1, order)}>
             <ChevronLeft />
           </Control>

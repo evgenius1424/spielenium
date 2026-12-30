@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 
+import {
+  Expand,
+  Eye,
+  EyeOff,
+  Link,
+  ListChecks,
+  MonitorPlay,
+  Plus,
+} from "lucide-react";
+
 import { Toaster } from "@repo/ui/components/sonner";
 
 import { readDrop } from "../core/drop";
@@ -10,9 +20,11 @@ import {
   resetDisplayRoom,
 } from "../core/session";
 import { useSnapshot } from "../lib/use-engine";
+import { isDesktop } from "../lib/device";
 import { useWakeLock } from "../lib/use-wake-lock";
 import { AddSheet } from "../shared/add-sheet";
 import { copyLink } from "../shared/copy-link";
+import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
 import { useAddContent } from "../shared/use-add-content";
 import { Overlay } from "./overlay";
 import { Pairing } from "./pairing";
@@ -27,6 +39,7 @@ export default function DisplayApp() {
   const { room, deck, linked, ready } = useSnapshot(engine);
   const [isDropping, setIsDropping] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { addFiles, addWords } = useAddContent(engine);
   const isActive = useRecentActivity();
   const live = useMemo(
@@ -51,6 +64,24 @@ export default function DisplayApp() {
     resetDisplayRoom();
     location.assign("/screen");
   };
+
+  const actions: Action[] = [
+    { label: "Add content", icon: Plus, run: () => setIsAdding(true) },
+    {
+      label: "See and edit the deck in a new tab",
+      icon: ListChecks,
+      run: () => window.open(url, "_blank", "noopener"),
+    },
+    { label: "Copy link", icon: Link, run: () => void copyLink(url) },
+    { label: "Full screen", icon: Expand, keys: "F", run: toggleFullscreen },
+    {
+      label: room.blank ? "Show the screen again" : "Black screen",
+      icon: room.blank ? Eye : EyeOff,
+      keys: "B",
+      run: () => engine.setBlank(!room.blank),
+    },
+    { label: "New room", icon: MonitorPlay, run: startOver },
+  ];
 
   return (
     <div
@@ -99,6 +130,14 @@ export default function DisplayApp() {
             )}
             <ChromeButton onClick={startOver}>New room</ChromeButton>
             <ChromeButton onClick={toggleFullscreen}>Full screen</ChromeButton>
+            {isDesktop && (
+              <ChromeButton
+                aria-label="Command menu"
+                onClick={() => setIsMenuOpen(true)}
+              >
+                <MenuKeys />
+              </ChromeButton>
+            )}
           </div>
         )}
         {isDropping && (
@@ -128,6 +167,13 @@ export default function DisplayApp() {
           See and edit everything in a new tab
         </a>
       </AddSheet>
+      <CommandMenu
+        engine={engine}
+        open={isMenuOpen}
+        onOpenChange={setIsMenuOpen}
+        placeholder="What do you want to do?"
+        actions={actions}
+      />
       <Toaster theme="dark" position="top-center" />
     </div>
   );

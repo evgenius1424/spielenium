@@ -137,6 +137,40 @@ test("a host finds names by typing and keeps going", async ({ browser }) => {
   await expect(screen.getByTestId("stage")).toHaveText("Lion");
 });
 
+test("the command menu runs the show from a computer", async ({ browser }) => {
+  const { screen, phone } = await pair(browser);
+  await addWords(phone, ANIMALS.join("\n"));
+  const laptop = await (await browser.newContext()).newPage();
+  await laptop.goto(new URL(phone.url()).pathname);
+  await expect(laptop.locator("[data-item]")).toHaveCount(ANIMALS.length);
+
+  await laptop.keyboard.press("ControlOrMeta+k");
+  await laptop.keyboard.type("gir");
+  await laptop.keyboard.press("Enter");
+  await expect(screen.getByTestId("stage")).toHaveText("Giraffe");
+  await expect(laptop.getByRole("dialog")).toBeHidden();
+
+  await laptop.keyboard.press("ControlOrMeta+k");
+  await laptop.keyboard.type("black");
+  await laptop.keyboard.press("Enter");
+  await expect(screen.getByTestId("blank")).toHaveCSS("opacity", "1");
+
+  await laptop.keyboard.press("ControlOrMeta+k");
+  await laptop.keyboard.type("new deck");
+  await laptop.keyboard.press("Enter");
+  await laptop.getByRole("textbox", { name: "Deck name" }).fill("Cities");
+  await laptop.keyboard.press("Enter");
+  await expect(laptop.getByRole("dialog")).toContainText("Add content");
+  await expect(phone.getByRole("button", { name: "Cities" })).toBeVisible();
+
+  await screen.keyboard.press("ControlOrMeta+k");
+  await expect(screen.getByRole("dialog")).toBeVisible();
+  await expect(screen.locator("body")).not.toContainText("Tiger");
+  await screen.keyboard.type("add");
+  await screen.keyboard.press("Enter");
+  await expect(screen.getByRole("textbox", { name: "Words" })).toBeVisible();
+});
+
 test("content added on the screen reaches the phone and back", async ({
   browser,
 }) => {
