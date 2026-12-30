@@ -94,7 +94,7 @@ describe("Engine", () => {
     await settle();
 
     const store = memoryStore();
-    const elsewhere = await open(new Hub(), "remote", store);
+    const elsewhere = await open(new Hub(), "remote", store, "OTHER2");
     await addPictures(elsewhere, 7);
     elsewhere.stop();
     const second = await open(hub, "remote", store, "ROOM22", "second");
@@ -102,6 +102,70 @@ describe("Engine", () => {
 
     expect(liveLabel(second)).toBe("picture 1");
     expect(second.getSnapshot().decks).toHaveLength(2);
+  });
+
+  it("sends content added on the screen to the phone", async () => {
+    const hub = new Hub();
+    const screen = await open(hub, "display");
+    await addPictures(screen, 10);
+    const phone = await open(hub, "remote");
+    await vi.waitFor(() =>
+      expect(phone.getSnapshot()).toMatchObject({ have: 10, total: 10 }),
+    );
+    phone.show(itemId(phone, 7));
+    await settle();
+    expect(liveLabel(screen)).toBe("picture 7");
+  });
+
+  it("keeps the screen's content when a phone brings an older deck", async () => {
+    const store = memoryStore();
+    const before = await open(new Hub(), "remote", store, "OTHER2", "zz");
+    await addPictures(before, 3);
+    before.stop();
+
+    const hub = new Hub();
+    const screen = await open(hub, "display");
+    await addPictures(screen, 5);
+    const phone = await open(hub, "remote", store, "ROOM22", "zz");
+    await settle();
+    expect(screen.getSnapshot().deck?.items).toHaveLength(5);
+    expect(phone.getSnapshot().deck?.items).toHaveLength(5);
+    expect(phone.getSnapshot().decks).toHaveLength(2);
+  });
+
+  it("merges first additions made on both sides while apart", async () => {
+    const hub = new Hub();
+    const phone = await open(hub, "remote");
+    const screen = await open(hub, "display");
+    hub.disconnect("remote");
+    await addPictures(phone, 3);
+    await addPictures(screen, 4);
+    hub.connect("remote");
+    await settle();
+    expect(phone.getSnapshot().deck?.items).toHaveLength(7);
+    expect(screen.getSnapshot().deck?.items).toHaveLength(7);
+  });
+
+  it("merges removals, renames and additions made while apart", async () => {
+    const hub = new Hub();
+    const phone = await open(hub, "remote");
+    const screen = await open(hub, "display");
+    await addPictures(phone, 4);
+    hub.disconnect("remote");
+    phone.removeItem(itemId(phone, 0));
+    phone.renameItem(itemId(phone, 0), "renamed");
+    phone.renameDeck(phone.getSnapshot().deck!.id, "Party");
+    for (let round = 1; round < 6; round += 1) await addPictures(screen, round);
+    hub.connect("remote");
+    await settle();
+
+    for (const engine of [phone, screen]) {
+      const deck = engine.getSnapshot().deck!;
+      const labels = deck.items.map((item) => item.label);
+      expect(deck.name).toBe("Party");
+      expect(labels).toHaveLength(8);
+      expect(labels).toContain("renamed");
+    }
   });
 
   it("rejects a file whose content does not match its name", async () => {

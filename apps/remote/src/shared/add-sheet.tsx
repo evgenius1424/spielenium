@@ -13,11 +13,13 @@ export function AddSheet({
   onOpenChange,
   onFiles,
   onWords,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onFiles: (files: File[]) => void;
   onWords: (text: string) => void;
+  children?: React.ReactNode;
 }) {
   const [words, setWords] = useState("");
 
@@ -60,6 +62,7 @@ export function AddSheet({
       >
         Add words
       </Button>
+      {children}
     </Sheet>
   );
 }

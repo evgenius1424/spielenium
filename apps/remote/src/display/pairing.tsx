@@ -5,11 +5,15 @@ export function Pairing({
   code,
   linked,
   count,
+  onAdd,
+  onCopy,
 }: {
   url: string;
   code: string;
   linked: boolean;
   count: number;
+  onAdd: () => void;
+  onCopy: () => void;
 }) {
   return (
     <section className="absolute inset-0 grid animate-in place-items-center duration-500 fade-in">
@@ -22,9 +26,9 @@ export function Pairing({
           <p className="mt-[2vmin] text-[2.6vmin] leading-snug text-balance text-white/60">
             {linked
               ? count > 0
-                ? "Pick something to show it here."
-                : "Add pictures, videos or words on your phone."
-              : `Or open ${location.host}/remote and enter this code.`}
+                ? `${count} ready. Pick one on your phone.`
+                : "Add pictures, videos or words here or on your phone."
+              : `Or open ${location.host}/${code} there.`}
           </p>
           <p
             className="mt-[4vmin] font-mono text-[7vmin] leading-none font-medium tracking-[0.18em]"
@@ -32,6 +36,25 @@ export function Pairing({
           >
             {code}
           </p>
+          <div
+            className="mt-[4vmin] flex gap-[1.6vmin] portrait:justify-center"
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={onAdd}
+              className="rounded-full bg-white px-[3.6vmin] py-[1.8vmin] text-[2.6vmin] leading-none font-semibold text-black transition-colors hover:bg-white/85"
+            >
+              {count > 0 ? "Add more" : "Add content"}
+            </button>
+            <button
+              type="button"
+              onClick={onCopy}
+              className="rounded-full bg-white/12 px-[3.6vmin] py-[1.8vmin] text-[2.6vmin] leading-none font-semibold transition-colors hover:bg-white/25"
+            >
+              Copy link
+            </button>
+          </div>
         </div>
       </div>
     </section>

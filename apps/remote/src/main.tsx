@@ -4,7 +4,7 @@ import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
 import { isCode, normalizeCode } from "./core/ids";
-import { lastRemoteRoom } from "./core/session";
+import { displayRoom, lastRemoteRoom } from "./core/session";
 import { JoinScreen } from "./phone/join-screen";
 
 const PHONE_QUERY = "(pointer: coarse) and (max-width: 820px)";
@@ -27,9 +27,16 @@ function resolveScreen() {
     const code = normalizeCode(param ?? "");
     return isCode(code) ? <RemoteApp code={code} /> : <JoinScreen />;
   }
+  if (section && isCode(section) && section !== displayRoom()) {
+    history.replaceState(null, "", `/r/${section}`);
+    return <RemoteApp code={section} />;
+  }
+  const isOwnRoom = section !== undefined && isCode(section);
   const wantsRemote =
     section === "remote" ||
-    (section !== "screen" && window.matchMedia(PHONE_QUERY).matches);
+    (section !== "screen" &&
+      !isOwnRoom &&
+      window.matchMedia(PHONE_QUERY).matches);
   if (!wantsRemote) return <DisplayApp />;
 
   const code = lastRemoteRoom();

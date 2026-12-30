@@ -1,3 +1,5 @@
+import { mergeDecks } from "./deck";
+import { isNewer } from "./clock";
 import { createId, hashBlob } from "./ids";
 import type {
   Clock,
@@ -16,6 +18,7 @@ export const DISPLAY_DECK_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 export const MAX_PARALLEL_BLOBS = 4;
 export const BLOB_STALL_MS = 8_000;
 export const TICK_MS = 2_000;
+export const MAX_REMOTE_MEDIA_BYTES = 50 * 1024 * 1024;
 
 const LACK_RETRY_MS = 5_000;
 const WATCHDOG_MIN_MS = 12_000;
@@ -179,10 +182,11 @@ export class Engine {
     this.updateRoom({ deckId, live: null, blank: false, paused: false });
   }
 
-  createDeck(name: string): string {
+  createDeck(name: string, id = createId()): string {
     const deck: Deck = {
-      id: createId(),
+      id,
       name,
+      owner: this.browserId,
       clock: this.nextClock(null),
       items: [],
     };
@@ -198,7 +202,8 @@ export class Engine {
         this.held.add(hash);
       }),
     );
-    const deckId = this.currentDeck()?.id ?? this.createDeck("My deck");
+    const deckId =
+      this.currentDeck()?.id ?? this.createDeck("My deck", this.firstDeckId());
     this.editDeck(deckId, (deck) => {
       const known = new Set(deck.items.map(contentKey));
       const fresh = items.filter((item) => !known.has(contentKey(item)));
@@ -212,6 +217,7 @@ export class Engine {
     this.editDeck(deck.id, (current) => ({
       ...current,
       items: current.items.filter((item) => item.id !== itemId),
+      removed: [...(current.removed ?? []), itemId],
     }));
     if (this.room.live === itemId) this.updateRoom({ live: null });
   }
@@ -222,14 +228,24 @@ export class Engine {
     this.editDeck(deck.id, (current) => ({
       ...current,
       items: current.items.map((item) =>
-        item.id === itemId ? { ...item, label: label.trim() } : item,
+        item.id === itemId
+          ? {
+              ...item,
+              label: label.trim(),
+              edited: this.nextClock(current.clock),
+            }
+          : item,
       ),
     }));
   }
 
   renameDeck(deckId: string, name: string): void {
     if (name.trim()) {
-      this.editDeck(deckId, (deck) => ({ ...deck, name: name.trim() }));
+      this.editDeck(deckId, (deck) => ({
+        ...deck,
+        name: name.trim(),
+        named: this.nextClock(deck.clock),
+      }));
     }
   }
 
@@ -261,15 +277,23 @@ export class Engine {
     return () => waiters.delete(callback);
   }
 
+  private get browserId(): string {
+    return this.deviceId.split(":")[0]!;
+  }
+
+  private firstDeckId(): string {
+    return this.room.clock.n === 0 ? `first-${this.code}` : createId();
+  }
+
   private get roomKey(): string {
     return `${this.role}:${this.code}`;
   }
 
   private async restore(): Promise<void> {
-    const [stored, room, keys] = await Promise.all([
+    const keys = await this.store.blobKeys();
+    const [stored, room] = await Promise.all([
       this.store.loadDecks(),
       this.store.loadRoom(this.roomKey),
-      this.store.blobKeys(),
     ]);
     keys.forEach((key) => this.held.add(key));
     stored.forEach((entry) => this.decks.set(entry.deck.id, entry));
@@ -280,7 +304,7 @@ export class Engine {
     if (!room && this.role === "remote" && recent) {
       this.room = {
         ...emptyRoom(),
-        clock: { n: 1, by: this.deviceId },
+        clock: { n: 0, by: this.deviceId },
         deckId: recent.deck.id,
       };
     }
@@ -289,7 +313,10 @@ export class Engine {
   private async dropStaleDecks(): Promise<void> {
     const cutoff = Date.now() - DISPLAY_DECK_TTL_MS;
     const stale = [...this.decks.values()].filter(
-      ({ deck, usedAt }) => usedAt < cutoff && deck.id !== this.room.deckId,
+      ({ deck, usedAt }) =>
+        usedAt < cutoff &&
+        deck.id !== this.room.deckId &&
+        deck.owner !== this.browserId,
     );
     for (const { deck } of stale) {
       this.decks.delete(deck.id);
@@ -395,8 +422,7 @@ export class Engine {
 
   private mergeDeck(incoming: Deck): void {
     const known = this.decks.get(incoming.id);
-    if (known && !isNewer(incoming.clock, known.deck.clock)) return;
-    this.persistDeck(incoming);
+    this.persistDeck(known ? mergeDecks(known.deck, incoming) : incoming);
   }
 
   private updateRoom(patch: Partial<RoomState>): void {
@@ -453,7 +479,11 @@ export class Engine {
         ? deck.items
         : [...deck.items.slice(live), ...deck.items.slice(0, live)];
     const thumbs = upcoming.flatMap((item) => item.thumb?.hash ?? []);
-    const media = upcoming.flatMap((item) => item.media?.hash ?? []);
+    const media = upcoming.flatMap(({ media }) =>
+      media && (this.role === "display" || media.size <= MAX_REMOTE_MEDIA_BYTES)
+        ? media.hash
+        : [],
+    );
     const urgent = live === -1 ? [] : media.slice(0, 1);
     const ordered =
       this.role === "display"
@@ -562,10 +592,6 @@ export class Engine {
       stored: this.held.size,
     };
   }
-}
-
-export function isNewer(a: Clock, b: Clock): boolean {
-  return a.n > b.n || (a.n === b.n && a.by > b.by);
 }
 
 function emptyRoom(): RoomState {

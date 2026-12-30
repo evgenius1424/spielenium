@@ -49,6 +49,29 @@ test("the screen survives a reload and the phone catches up", async ({
   await expect(screen.getByTestId("stage")).toHaveText("Lisbon");
 });
 
+test("the screen's address opens the remote for everyone else", async ({
+  browser,
+}) => {
+  const { screen, phone } = await pair(browser);
+  const address = new URL(screen.url()).pathname;
+  expect(address).toMatch(/^\/[A-Z2-9]{6}$/);
+
+  const friend = await (await browser.newContext()).newPage();
+  await friend.goto(address);
+  await expect(friend.getByTestId("connection")).toHaveText("Connected");
+  await addWords(friend, "Elephant");
+  await expect(tile(phone, "Elephant")).toBeVisible();
+
+  await screen.reload();
+  await expect(screen.getByTestId("room-code")).toHaveText(address.slice(1));
+  await screen.mouse.move(200, 200);
+  await screen.mouse.move(300, 300);
+  await screen.getByRole("button", { name: "New room" }).click();
+  await expect(screen.getByTestId("room-code")).not.toHaveText(
+    address.slice(1),
+  );
+});
+
 test("the phone survives a reload and keeps its deck", async ({ browser }) => {
   const { screen, phone } = await pair(browser);
   await addWords(phone, "Elephant\nOctopus");
@@ -73,6 +96,42 @@ test("long lists are quick to narrow down", async ({ browser }) => {
   await phone.getByRole("button", { name: "Search" }).click();
   await phone.getByRole("textbox", { name: "Search" }).fill("q");
   await expect(phone.locator("[data-item]").first()).toHaveText("Qword 0");
+});
+
+test("content added on the screen reaches the phone and back", async ({
+  browser,
+}) => {
+  const { screen, phone } = await pair(browser);
+  await screen.getByRole("button", { name: "Add content" }).click();
+  await screen.getByRole("textbox", { name: "Words" }).fill("# Pets\nbuffalo");
+  await screen.getByRole("textbox", { name: "Words" }).press("End");
+  await screen.keyboard.type(" fbi.");
+  await screen.keyboard.press("Enter");
+  await screen.keyboard.type("Cat");
+  await screen.getByRole("button", { name: "Add words" }).click();
+  await expect(tile(phone, "buffalo fbi.")).toBeVisible();
+  await tile(phone, "Cat").click();
+  await expect(screen.getByTestId("stage")).toHaveText("Cat");
+
+  await screen.evaluate(async () => {
+    const canvas = new OffscreenCanvas(400, 300);
+    canvas.getContext("2d")!.fillRect(0, 0, 400, 300);
+    const data = new DataTransfer();
+    const blob = await canvas.convertToBlob({ type: "image/png" });
+    data.items.add(new File([blob], "secret_dog.png", { type: "image/png" }));
+    document.body.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
+    );
+  });
+  await tile(phone, "secret dog").click();
+  await expect(screen.getByTestId("stage").locator("img").last()).toBeVisible();
+  await expect(screen.locator("body")).not.toContainText("secret");
+
+  const editor = await screen.context().newPage();
+  await editor.goto(new URL(phone.url()).pathname);
+  await expect(editor.locator("[data-item]")).toHaveCount(3);
+  await addWords(editor, "Parrot");
+  await expect(tile(phone, "Parrot")).toBeVisible();
 });
 
 async function pair(browser: Browser) {
@@ -127,7 +186,7 @@ async function addPictures(source: Page, phone: Page): Promise<void> {
 }
 
 async function addWords(phone: Page, words: string): Promise<void> {
-  await phone.getByRole("button", { name: "Add content" }).click();
+  await phone.getByRole("button", { name: /^Add/ }).first().click();
   await phone.getByRole("textbox", { name: "Words" }).fill(words);
   await phone.getByRole("button", { name: "Add words" }).click();
   await expect(phone.getByRole("dialog")).toBeHidden();

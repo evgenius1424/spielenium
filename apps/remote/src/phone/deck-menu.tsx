@@ -54,7 +54,7 @@ export function DeckMenu({
 
   const remove = () => {
     if (!deck) return;
-    if (window.confirm(`Delete "${deck.name}" from this phone?`)) {
+    if (window.confirm(`Delete "${deck.name}" from this device?`)) {
       void engine.deleteDeck(deck.id);
     }
   };
