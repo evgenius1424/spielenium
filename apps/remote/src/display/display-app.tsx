@@ -88,13 +88,15 @@ export default function DisplayApp() {
         {isActive && (
           <div className="absolute right-6 bottom-6 flex gap-2 text-sm">
             {live && (
-              <ChromeButton onClick={() => setIsAdding(true)}>
-                Add content
-              </ChromeButton>
+              <>
+                <ChromeButton onClick={() => setIsAdding(true)}>
+                  Add content
+                </ChromeButton>
+                <ChromeButton onClick={() => void copyLink(url)}>
+                  Copy link
+                </ChromeButton>
+              </>
             )}
-            <ChromeButton onClick={() => void copyLink(url)}>
-              Copy link
-            </ChromeButton>
             <ChromeButton onClick={startOver}>New room</ChromeButton>
             <ChromeButton onClick={toggleFullscreen}>Full screen</ChromeButton>
           </div>
