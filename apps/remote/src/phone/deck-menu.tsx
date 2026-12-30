@@ -1,4 +1,6 @@
 import {
+  Archive,
+  ArchiveRestore,
   Check,
   ChevronDown,
   Pencil,
@@ -21,6 +23,7 @@ import { cn } from "@repo/ui/lib/utils";
 
 import type { Engine, Snapshot } from "../core/engine";
 import type { Deck } from "../core/types";
+import type { BackupScope } from "../shared/backup";
 import type { DeckTask } from "./deck-sheet";
 import type { Sort } from "./filter";
 
@@ -33,6 +36,8 @@ export function DeckMenu({
   sort,
   onSortChange,
   onTask,
+  onBackup,
+  onRestore,
 }: {
   engine: Engine;
   deck: Deck | null;
@@ -40,6 +45,8 @@ export function DeckMenu({
   sort: Sort;
   onSortChange: (sort: Sort) => void;
   onTask: (task: DeckTask) => void;
+  onBackup: (scope: BackupScope) => void;
+  onRestore: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -67,6 +74,17 @@ export function DeckMenu({
         >
           <Plus className="size-5" /> New deck
         </DropdownMenuItem>
+        <DropdownMenuItem className={ITEM_CLASS} onSelect={onRestore}>
+          <ArchiveRestore className="size-5" /> Restore a backup
+        </DropdownMenuItem>
+        {decks.length > 1 && (
+          <DropdownMenuItem
+            className={ITEM_CLASS}
+            onSelect={() => onBackup("all")}
+          >
+            <Archive className="size-5" /> Back up all decks
+          </DropdownMenuItem>
+        )}
         {deck && (
           <>
             <DropdownMenuSeparator />
@@ -81,6 +99,12 @@ export function DeckMenu({
               onSelect={() => onTask("rename")}
             >
               <Pencil className="size-5" /> Rename deck
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className={ITEM_CLASS}
+              onSelect={() => onBackup("deck")}
+            >
+              <Archive className="size-5" /> Back up this deck
             </DropdownMenuItem>
             <DropdownMenuItem
               className={ITEM_CLASS}

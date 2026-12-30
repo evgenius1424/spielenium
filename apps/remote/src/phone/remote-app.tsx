@@ -1,4 +1,6 @@
 import {
+  Archive,
+  ArchiveRestore,
   ClipboardPaste,
   Eye,
   EyeOff,
@@ -29,6 +31,7 @@ import { isDesktop, isTouch } from "../lib/device";
 import { useSnapshot } from "../lib/use-engine";
 import { useWakeLock } from "../lib/use-wake-lock";
 import { AddSheet } from "../shared/add-sheet";
+import { pickBackup, saveBackup } from "../shared/backup";
 import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
 import { copyLink, SCREEN_COPIED } from "../shared/copy-link";
 import { usePaste } from "../shared/use-paste";
@@ -260,8 +263,27 @@ export function Remote({
             icon: Pencil,
             run: () => setDeckTask("rename"),
           },
+          {
+            label: "Back up this deck",
+            icon: Archive,
+            run: () => void saveBackup(engine, "deck"),
+          },
         ]
       : []),
+    ...(decks.length > 1
+      ? [
+          {
+            label: "Back up all decks",
+            icon: Archive,
+            run: () => void saveBackup(engine, "all"),
+          },
+        ]
+      : []),
+    {
+      label: "Restore a backup",
+      icon: ArchiveRestore,
+      run: () => pickBackup(addFiles),
+    },
     {
       label: "Copy link",
       icon: Link,
@@ -304,6 +326,8 @@ export function Remote({
           sort={sort}
           onSortChange={changeSort}
           onTask={setDeckTask}
+          onBackup={(scope) => void saveBackup(engine, scope)}
+          onRestore={() => pickBackup(addFiles)}
         />
         <div className="ml-auto flex items-center gap-1">
           {!onExit && (

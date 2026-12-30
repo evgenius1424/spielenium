@@ -10,15 +10,22 @@ export function useAddContent(engine: Engine) {
     async (files: File[]): Promise<Item[]> => {
       if (files.length === 0) return [];
       const id = toast.loading("Preparing your files…");
-      const { added, failed, items } = await importFiles(
+      const { added, restored, failed, items } = await importFiles(
         files,
-        (batch) => engine.addItems(batch.items, batch.blobs),
+        {
+          add: (batch) => engine.addItems(batch.items, batch.blobs),
+          restore: (decks) => engine.restoreDecks(decks),
+        },
         (done, total) => {
           if (total > 0) toast.loading(`Adding ${done} of ${total}…`, { id });
         },
       );
       const skipped = failed > 0 ? ` ${failed} couldn't be read.` : "";
-      if (added > 0) toast.success(`Added ${added}.${skipped}`, { id });
+      if (restored > 0)
+        toast.success(`Restored ${restored} from the backup.${skipped}`, {
+          id,
+        });
+      else if (added > 0) toast.success(`Added ${added}.${skipped}`, { id });
       else toast.error(`Nothing was added.${skipped}`, { id });
       return items;
     },

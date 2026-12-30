@@ -1,4 +1,5 @@
 import { mergeDecks } from "./deck";
+import type { RestoredDeck } from "./backup";
 import { isNewer } from "./clock";
 import { createId, hashBlob } from "./ids";
 import type {
@@ -202,12 +203,7 @@ export class Engine {
   }
 
   async addItems(items: Item[], blobs: Map<string, Blob>): Promise<void> {
-    await Promise.all(
-      Array.from(blobs, async ([hash, blob]) => {
-        await this.store.putBlob(hash, blob);
-        this.held.add(hash);
-      }),
-    );
+    await this.keepBlobs(blobs);
     const deckId =
       this.currentDeck()?.id ?? this.createDeck("My deck", this.firstDeckId());
     this.editDeck(deckId, (deck) => {
@@ -215,6 +211,34 @@ export class Engine {
       const fresh = items.filter((item) => !known.has(contentKey(item)));
       return { ...deck, items: [...deck.items, ...fresh] };
     });
+  }
+
+  exportDecks(scope: "deck" | "all"): Deck[] {
+    const current = this.currentDeck();
+    const others = this.recentDecks()
+      .map(({ deck }) => deck)
+      .filter(({ id }) => id !== current?.id);
+    return [...(current ? [current] : []), ...(scope === "all" ? others : [])];
+  }
+
+  async restoreDecks(restored: RestoredDeck[]): Promise<void> {
+    const ids: string[] = [];
+    for (const { name, items, blobs } of restored) {
+      await this.keepBlobs(blobs);
+      const isTaken = [...this.decks.values()].some(
+        ({ deck }) => deck.name === name,
+      );
+      const deck: Deck = {
+        id: createId(),
+        name: isTaken ? `${name} (restored)` : name,
+        owner: this.browserId,
+        clock: this.nextClock(null),
+        items,
+      };
+      this.persistDeck(deck);
+      ids.push(deck.id);
+    }
+    if (ids[0]) this.present(ids[0]);
   }
 
   removeItems(itemIds: string[]): Removal | null {
@@ -312,6 +336,15 @@ export class Engine {
     waiters.add(callback);
     this.blobWaiters.set(hash, waiters);
     return () => waiters.delete(callback);
+  }
+
+  private async keepBlobs(blobs: Map<string, Blob>): Promise<void> {
+    await Promise.all(
+      Array.from(blobs, async ([hash, blob]) => {
+        await this.store.putBlob(hash, blob);
+        this.held.add(hash);
+      }),
+    );
   }
 
   private get browserId(): string {

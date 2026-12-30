@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 
 import {
+  Archive,
+  ArchiveRestore,
   ClipboardPaste,
   Expand,
   Eye,
@@ -29,6 +31,7 @@ import { AddSheet } from "../shared/add-sheet";
 import { CodeForm } from "../phone/code-form";
 import { copyLink, SCREEN_COPIED } from "../shared/copy-link";
 import { Sheet } from "../shared/sheet";
+import { pickBackup, saveBackup } from "../shared/backup";
 import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
 import { usePaste } from "../shared/use-paste";
 import { useAddContent } from "../shared/use-add-content";
@@ -95,6 +98,20 @@ export default function DisplayApp() {
       label: "Edit deck",
       icon: ListChecks,
       run: () => setIsEditing(true),
+    },
+    ...(deck
+      ? [
+          {
+            label: "Back up this deck",
+            icon: Archive,
+            run: () => void saveBackup(engine, "deck"),
+          },
+        ]
+      : []),
+    {
+      label: "Restore a backup",
+      icon: ArchiveRestore,
+      run: () => pickBackup(addFiles),
     },
     { label: "Copy link", icon: Link, run: () => void copyLink(url) },
     { label: "Full screen", icon: Expand, keys: "F", run: toggleFullscreen },

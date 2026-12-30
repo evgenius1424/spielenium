@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import {
   type Browser,
   devices,
@@ -337,6 +339,52 @@ test("content added on the screen reaches the phone and back", async ({
   await expect(editor.locator("[data-item]")).toHaveCount(3);
   await addWords(editor, "Parrot");
   await expect(tile(phone, "Parrot")).toBeVisible();
+});
+
+test("a backup brings a deck back in another room", async ({ browser }) => {
+  const { phone } = await pair(browser);
+  await addWords(phone, "# Pets\nZebra\nAnt");
+  await pastePicture(phone, "tomato");
+  await phone
+    .getByRole("textbox", { name: "Picture name" })
+    .fill("AC/DC: live?");
+  await phone.getByRole("button", { name: "Save" }).click();
+  await expect(phone.locator("[data-item]")).toHaveCount(3);
+
+  const download = phone.waitForEvent("download");
+  await phone.getByRole("button", { name: "My deck" }).click();
+  await phone.getByRole("menuitem", { name: "Back up this deck" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(
+    /^My deck backup \d{4}-\d\d-\d\d\.zip$/,
+  );
+
+  const other = await pair(browser);
+  await addWords(other.phone, "Keep me");
+  const chooser = other.phone.waitForEvent("filechooser");
+  await other.phone.getByRole("button", { name: "My deck" }).click();
+  await other.phone.getByRole("menuitem", { name: "Restore a backup" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: file.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(await file.path()),
+  });
+  await expect(other.phone.locator("[data-item]")).toHaveCount(3);
+  await expect(
+    other.phone.getByRole("button", { name: "My deck (restored)" }),
+  ).toBeVisible();
+  await expect(other.phone.getByRole("button", { name: "Pets" })).toBeVisible();
+  await tile(other.phone, "AC/DC: live?").click();
+  await expect(
+    other.screen.getByTestId("stage").locator("img").last(),
+  ).toBeVisible();
+  await expect(other.screen.locator("body")).not.toContainText("AC/DC");
+
+  await other.phone.getByRole("button", { name: "My deck (restored)" }).click();
+  await other.phone.getByRole("menuitem", { name: /^My deck 1$/ }).click();
+  await expect(tile(other.phone, "Keep me")).toBeVisible();
 });
 
 async function pastePicture(page: Page, color: string): Promise<void> {

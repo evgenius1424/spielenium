@@ -30,6 +30,14 @@ Every device can edit at the same time, also while offline. Additions, removals 
 
 Phones skip originals over 50 MB and keep only the preview.
 
+## Backups
+
+**Back up this deck** and **Back up all decks** in the deck menu, or in the command menu, save a ZIP with the original names, categories and order. Pictures and videos inside are ordinary files in folders.
+
+**Restore a backup** opens the ZIP as new decks, so nothing existing is overwritten. Adding or dropping the ZIP, or the folder it was unpacked to, does the same.
+
+A device can only back up files it holds, and it says how many were left out. A backup can be up to 1.9 GB.
+
 ## Pasting
 
 Press `⌘V` or `Ctrl V` anywhere on the screen or the remote, or use **Paste** under Add content. A copied picture or screenshot asks for its name right away. Text becomes one item per line.
@@ -58,7 +66,7 @@ Press `⌘V` or `Ctrl V` anywhere on the screen or the remote, or use **Paste** 
 ## Deck formats
 
 - Photos and videos
-- ZIP, where folders become categories
+- ZIP, where folders become categories, or a backup
 - Text, one phrase per line, with `# Category` headings
 - JSON, `{ "items": [{ "name": "Cat", "url": "https://…/cat.jpg", "group": "Animals" }] }`
 
