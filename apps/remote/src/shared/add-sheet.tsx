@@ -32,7 +32,7 @@ export function AddSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Add content"
-      description="Folders inside a ZIP become categories."
+      description="Folders inside a ZIP become categories. A backup opens as its own deck."
     >
       <div className="grid grid-cols-3 gap-3">
         <FileButton
