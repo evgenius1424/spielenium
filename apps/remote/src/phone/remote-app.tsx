@@ -6,11 +6,12 @@ import { Button } from "@repo/ui/components/button";
 import { Toaster } from "@repo/ui/components/sonner";
 
 import type { Engine } from "../core/engine";
-import { importFiles, parseList } from "../core/import";
+import { readDrop } from "../core/drop";
 import { openSession } from "../core/session";
 import { useSnapshot } from "../lib/use-engine";
 import { useWakeLock } from "../lib/use-wake-lock";
-import { AddSheet } from "./add-sheet";
+import { AddSheet } from "../shared/add-sheet";
+import { useAddContent } from "../shared/use-add-content";
 import { ConnectionButton } from "./connection-button";
 import { DeckMenu } from "./deck-menu";
 import { FilterChips } from "./filter-chips";
@@ -40,6 +41,7 @@ function Remote({ engine }: { engine: Engine }) {
   const [isAdding, setIsAdding] = useState(false);
   const [openItemId, setOpenItemId] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(query);
+  const { addFiles, addWords } = useAddContent(engine);
 
   const items = useMemo(() => deck?.items ?? [], [deck]);
   const played = useMemo(() => new Set(room.played), [room.played]);
@@ -72,29 +74,6 @@ function Remote({ engine }: { engine: Engine }) {
     localStorage.setItem(SORT_KEY, next);
   };
 
-  const addFiles = async (files: File[]) => {
-    setIsAdding(false);
-    if (files.length === 0) return;
-    const id = toast.loading("Preparing your files…");
-    const { added, failed } = await importFiles(
-      files,
-      (batch) => engine.addItems(batch.items, batch.blobs),
-      (done, total) => {
-        if (total > 0) toast.loading(`Adding ${done} of ${total}…`, { id });
-      },
-    );
-    const skipped = failed > 0 ? ` ${failed} couldn't be read.` : "";
-    if (added > 0) toast.success(`Added ${added}.${skipped}`, { id });
-    else toast.error(`Nothing was added.${skipped}`, { id });
-  };
-
-  const addWords = async (text: string) => {
-    setIsAdding(false);
-    const words = parseList(text);
-    await engine.addItems(words, new Map());
-    toast.success(`Added ${words.length}.`);
-  };
-
   if (!ready) return null;
 
   return (
@@ -103,7 +82,7 @@ function Remote({ engine }: { engine: Engine }) {
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
-        void addFiles([...event.dataTransfer.files]);
+        void readDrop(event.dataTransfer).then(addFiles);
       }}
     >
       <header className="flex items-center gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
@@ -181,8 +160,14 @@ function Remote({ engine }: { engine: Engine }) {
       <AddSheet
         open={isAdding}
         onOpenChange={setIsAdding}
-        onFiles={(files) => void addFiles(files)}
-        onWords={(text) => void addWords(text)}
+        onFiles={(files) => {
+          setIsAdding(false);
+          void addFiles(files);
+        }}
+        onWords={(text) => {
+          setIsAdding(false);
+          void addWords(text);
+        }}
       />
       <ItemSheet
         engine={engine}

@@ -7,7 +7,8 @@ import { remoteUrl } from "../core/session";
 import type { Status } from "../core/types";
 import { QrCode } from "../lib/qr-code";
 import { CodeForm } from "./code-form";
-import { Sheet } from "./sheet";
+import { copyLink } from "../shared/copy-link";
+import { Sheet } from "../shared/sheet";
 
 export function ConnectionButton({
   engine,
@@ -58,6 +59,13 @@ export function ConnectionButton({
             <p className="mt-1 text-sm leading-snug text-muted-foreground">
               Scan with another phone to share control.
             </p>
+            <button
+              type="button"
+              onClick={() => void copyLink(remoteUrl(engine.code))}
+              className="mt-2 h-11 rounded-full bg-accent px-4 text-[15px] font-medium"
+            >
+              Copy link
+            </button>
           </div>
         </div>
         <p className="mt-6 mb-2 font-medium">Control a different screen</p>

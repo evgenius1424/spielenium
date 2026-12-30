@@ -6,7 +6,7 @@ import { Button } from "@repo/ui/components/button";
 import type { Engine } from "../core/engine";
 import type { Item } from "../core/types";
 import { useBlobUrl } from "../lib/use-blob-url";
-import { Sheet } from "./sheet";
+import { Sheet } from "../shared/sheet";
 
 export function ItemSheet({
   engine,

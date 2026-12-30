@@ -9,6 +9,20 @@ Open the site on the big screen, scan the code with a phone, and tap what should
 - **Content lives on the devices.** Decks and files are kept in IndexedDB. The screen copies the whole deck, so a tap only sends an id.
 - **The newest state wins.** Every device holds the full room state with a logical clock and exchanges it on each connection.
 
+## Sharing a room
+
+The screen's address is `/CODE`. On the browser that owns the screen it reopens the screen, and everywhere else it opens the remote. Anyone with the link can control the room and change its content.
+
+## Adding content
+
+- On the phone, with the plus button.
+- On the screen, with **Add content**, by dropping files or folders, or by pasting pictures and text.
+- On any computer, by opening `/r/CODE`, which shows the whole deck for editing.
+
+Every device can edit at the same time, also while offline. Additions, removals and renames are merged on the next connection.
+
+Phones skip originals over 50 MB and keep only the preview.
+
 ## Deck formats
 
 - Photos and videos

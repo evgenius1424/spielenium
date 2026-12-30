@@ -12,13 +12,17 @@ export type Item = {
   media?: BlobRef;
   thumb?: BlobRef;
   url?: string;
+  edited?: Clock;
 };
 
 export type Deck = {
   id: string;
   name: string;
+  named?: Clock;
+  owner?: string;
   clock: Clock;
   items: Item[];
+  removed?: string[];
 };
 
 export type RoomState = {

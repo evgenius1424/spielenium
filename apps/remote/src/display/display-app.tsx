@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { importFiles } from "../core/import";
+import { Toaster } from "@repo/ui/components/sonner";
+
+import { readDrop } from "../core/drop";
 import {
   displayRoom,
   openSession,
@@ -9,6 +11,9 @@ import {
 } from "../core/session";
 import { useSnapshot } from "../lib/use-engine";
 import { useWakeLock } from "../lib/use-wake-lock";
+import { AddSheet } from "../shared/add-sheet";
+import { copyLink } from "../shared/copy-link";
+import { useAddContent } from "../shared/use-add-content";
 import { Overlay } from "./overlay";
 import { Pairing } from "./pairing";
 import { Stage } from "./stage";
@@ -16,10 +21,13 @@ import { Stage } from "./stage";
 const OVERLAY_MS = 2_500;
 
 const engine = openSession("display", displayRoom());
+history.replaceState(null, "", `/${engine.code}`);
 
 export default function DisplayApp() {
   const { room, deck, linked, ready } = useSnapshot(engine);
   const [isDropping, setIsDropping] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
+  const { addFiles, addWords } = useAddContent(engine);
   const isActive = useRecentActivity();
   const live = useMemo(
     () => deck?.items.find((item) => item.id === room.live) ?? null,
@@ -30,26 +38,22 @@ export default function DisplayApp() {
   useWakeLock();
   useKeyboard();
 
-  const drop = useCallback(async (event: React.DragEvent) => {
+  usePaste(addFiles, addWords);
+
+  const drop = (event: React.DragEvent) => {
     event.preventDefault();
     setIsDropping(false);
-    await importFiles(
-      [...event.dataTransfer.files],
-      ({ items, blobs }) => engine.addItems(items, blobs),
-      () => undefined,
-    );
-  }, []);
+    setIsAdding(false);
+    void readDrop(event.dataTransfer).then(addFiles);
+  };
 
   const startOver = () => {
     resetDisplayRoom();
-    location.reload();
+    location.assign("/screen");
   };
 
   return (
-    <main
-      className="relative h-dvh w-full overflow-hidden bg-black text-white select-none"
-      style={{ cursor: isActive ? "default" : "none" }}
-      onDoubleClick={toggleFullscreen}
+    <div
       onDragOver={(event) => {
         event.preventDefault();
         setIsDropping(true);
@@ -57,35 +61,73 @@ export default function DisplayApp() {
       onDragLeave={() => setIsDropping(false)}
       onDrop={drop}
     >
-      <Stage
-        engine={engine}
-        item={live}
-        blank={room.blank}
-        paused={room.paused}
-      />
-      {ready && !live && !room.blank && (
-        <Pairing
-          url={url}
-          code={engine.code}
-          linked={linked}
-          count={deck?.items.length ?? 0}
+      <main
+        className="relative h-dvh w-full overflow-hidden bg-black text-white select-none"
+        style={{ cursor: isActive ? "default" : "none" }}
+        onDoubleClick={toggleFullscreen}
+      >
+        <Stage
+          engine={engine}
+          item={live}
+          blank={room.blank}
+          paused={room.paused}
         />
-      )}
-      {live && isActive && (
-        <Overlay url={url} code={engine.code} linked={linked} />
-      )}
-      {isActive && (
-        <div className="absolute right-6 bottom-6 flex gap-2 text-sm">
-          <ChromeButton onClick={startOver}>New room</ChromeButton>
-          <ChromeButton onClick={toggleFullscreen}>Full screen</ChromeButton>
-        </div>
-      )}
-      {isDropping && (
-        <div className="pointer-events-none absolute inset-6 grid place-items-center rounded-3xl border-2 border-dashed border-white/60 bg-black/70 text-3xl font-medium">
-          Drop to add to the deck
-        </div>
-      )}
-    </main>
+        {ready && !live && !room.blank && (
+          <Pairing
+            url={url}
+            code={engine.code}
+            linked={linked}
+            count={deck?.items.length ?? 0}
+            onAdd={() => setIsAdding(true)}
+            onCopy={() => void copyLink(url)}
+          />
+        )}
+        {live && isActive && (
+          <Overlay url={url} code={engine.code} linked={linked} />
+        )}
+        {isActive && (
+          <div className="absolute right-6 bottom-6 flex gap-2 text-sm">
+            {live && (
+              <ChromeButton onClick={() => setIsAdding(true)}>
+                Add content
+              </ChromeButton>
+            )}
+            <ChromeButton onClick={() => void copyLink(url)}>
+              Copy link
+            </ChromeButton>
+            <ChromeButton onClick={startOver}>New room</ChromeButton>
+            <ChromeButton onClick={toggleFullscreen}>Full screen</ChromeButton>
+          </div>
+        )}
+        {isDropping && (
+          <div className="pointer-events-none absolute inset-6 grid place-items-center rounded-3xl border-2 border-dashed border-white/60 bg-black/70 text-3xl font-medium">
+            Drop to add to the deck
+          </div>
+        )}
+      </main>
+      <AddSheet
+        open={isAdding}
+        onOpenChange={setIsAdding}
+        onFiles={(files) => {
+          setIsAdding(false);
+          void addFiles(files);
+        }}
+        onWords={(text) => {
+          setIsAdding(false);
+          void addWords(text);
+        }}
+      >
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-4 block text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          See and edit everything in a new tab
+        </a>
+      </AddSheet>
+      <Toaster theme="dark" position="top-center" />
+    </div>
   );
 }
 
@@ -124,6 +166,8 @@ function useKeyboard(): void {
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTyping(event.target)) return;
+      if (event.key === "Enter" && isControl(event.target)) return;
       const action = {
         ArrowRight: () => engine.step(1),
         PageDown: () => engine.step(1),
@@ -141,6 +185,33 @@ function useKeyboard(): void {
     window.addEventListener("keydown", press);
     return () => window.removeEventListener("keydown", press);
   }, []);
+}
+
+function usePaste(
+  onFiles: (files: File[]) => Promise<void>,
+  onWords: (text: string) => Promise<void>,
+): void {
+  useEffect(() => {
+    const paste = (event: ClipboardEvent) => {
+      if (isTyping(event.target)) return;
+      const files = [...(event.clipboardData?.files ?? [])];
+      if (files.length > 0) void onFiles(files);
+      else void onWords(event.clipboardData?.getData("text/plain") ?? "");
+    };
+    window.addEventListener("paste", paste);
+    return () => window.removeEventListener("paste", paste);
+  }, [onFiles, onWords]);
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest("input, textarea, [role=dialog]") !== null
+  );
+}
+
+function isControl(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("button, a") !== null;
 }
 
 function toggleFullscreen(): void {
