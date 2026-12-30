@@ -108,7 +108,9 @@ export function LiveBar({
         ) : (
           <p className="text-muted-foreground">
             {isEditor
-              ? "Pick an item to rename, show or remove it."
+              ? isDesktop
+                ? "Arrows move, Enter opens, Delete removes."
+                : "Pick an item to rename, show or remove it."
               : children
                 ? "Type a letter or tap to show."
                 : isDesktop
