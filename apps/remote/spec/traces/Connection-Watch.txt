@@ -1,0 +1,32 @@
+Liveness property violated: Recovery
+
+Prefix trace (2 states):
+  (* marks changed variables)
+
+State 0 of 1
+  phase  = 0
+  closed = false
+  stale  = false
+
+  --[ (unnamed) ]-->
+
+State 1 of 1 [FINAL]
+  phase  = 0
+  closed = false
+  stale  = false
+
+Cycle (1 states):
+
+State 0
+  phase  = 0
+  closed = false
+  stale  = false
+
+Fairness information:
+  WF(action): enabled=false, taken=false: satisfied
+  WF(action): enabled=false, taken=false: satisfied
+  WF(action): enabled=false, taken=false: satisfied
+  WF(action): enabled=false, taken=false: satisfied
+
+  States explored: 2
+  Transitions: 4

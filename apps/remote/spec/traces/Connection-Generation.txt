@@ -1,0 +1,47 @@
+Invariant 0 (Safe) violated!
+
+Counterexample trace (6 states):
+  (* marks changed variables)
+
+State 0 of 5
+  phase  = 0
+  closed = false
+  stale  = false
+
+  --[ Probe ]-->
+
+State 1 of 5
+  phase  = 1  (was: 0) *
+  closed = false
+  stale  = false
+
+  --[ Timeout ]-->
+
+State 2 of 5
+  phase  = 2  (was: 1) *
+  closed = false
+  stale  = false
+
+  --[ Leave ]-->
+
+State 3 of 5
+  phase  = 3  (was: 2) *
+  closed = false
+  stale  = false
+
+  --[ Join ]-->
+
+State 4 of 5
+  phase  = 5  (was: 3) *
+  closed = false
+  stale  = false
+
+  --[ Late ]-->
+
+State 5 of 5 [FINAL]
+  phase  = 0  (was: 5) *
+  closed = false
+  stale  = true  (was: false) *
+
+  States explored: 11
+  Transitions: 27

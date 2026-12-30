@@ -13,6 +13,7 @@ export type Item = {
   thumb?: BlobRef;
   url?: string;
   edited?: Clock;
+  position?: number;
 };
 
 export type Deck = {
@@ -32,9 +33,12 @@ export type RoomState = {
   blank: boolean;
   paused: boolean;
   played: string[];
+  marks?: { id: string; clock: Clock; value: boolean }[];
 };
 
 export type Status = {
+  acknowledged?: Clock;
+  sequence?: number;
   deviceId: string;
   role: Role;
   showing: string | null;
@@ -57,7 +61,7 @@ export type LinkHandlers = {
   onLeave: (peerId: string) => void;
   onMessage: (peerId: string, message: Message) => void;
   onBlob: (peerId: string, hash: string, blob: Blob) => void;
-  onProgress: (hash: string) => void;
+  onProgress: (hash: string, peerId: string) => void;
 };
 
 export type Link = {
@@ -69,6 +73,8 @@ export type Link = {
 };
 
 export type Store = {
+  prepare?: (restore: (exclusive: boolean) => Promise<void>) => Promise<void>;
+  close?: () => void;
   loadDecks: () => Promise<StoredDeck[]>;
   saveDeck: (deck: Deck, usedAt: number) => Promise<void>;
   deleteDeck: (id: string) => Promise<void>;

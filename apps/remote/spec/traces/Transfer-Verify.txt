@@ -1,0 +1,55 @@
+Invariant 0 (Safe) violated!
+
+Counterexample trace (5 states):
+  (* marks changed variables)
+
+State 0 of 4
+  request   = 0
+  cool      = false
+  phase     = 0
+  stored    = false
+  bad       = false
+  violation = false
+
+  --[ Want ]-->
+
+State 1 of 4
+  request   = 1  (was: 0) *
+  cool      = false
+  phase     = 0
+  stored    = false
+  bad       = false
+  violation = false
+
+  --[ Receive ]-->
+
+State 2 of 4
+  request   = 1
+  cool      = false
+  phase     = 1  (was: 0) *
+  stored    = false
+  bad       = true  (was: false) *
+  violation = false
+
+  --[ Check ]-->
+
+State 3 of 4
+  request   = 0  (was: 1) *
+  cool      = true  (was: false) *
+  phase     = 2  (was: 1) *
+  stored    = false
+  bad       = true
+  violation = false
+
+  --[ Put ]-->
+
+State 4 of 4 [FINAL]
+  request   = 0
+  cool      = true
+  phase     = 0  (was: 2) *
+  stored    = true  (was: false) *
+  bad       = true
+  violation = false
+
+  States explored: 8
+  Transitions: 16

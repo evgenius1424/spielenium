@@ -11,7 +11,7 @@ import type {
 import { loadTurnServers } from "./ice";
 import type { Link, LinkHandlers, Message } from "./types";
 
-const APP_ID = "evgenius1424/spielenium-remote";
+const APP_ID = "evgenius1424/spielenium-remote-v2";
 const MAX_RECEIVE_BYTES = 1024 ** 3;
 const PING_TIMEOUT_MS = 2_500;
 const REJOIN_COOLDOWN_MS = 6_000;
@@ -41,7 +41,7 @@ export function createLinks(code: string): Link[] {
   ];
 }
 
-function createLink(join: Join, urls: string[], code: string): Link {
+export function createLink(join: Join, urls: string[], code: string): Link {
   let handlers: LinkHandlers;
   let room: Room | null = null;
   let messages: MessageAction<JsonValue> | null = null;
@@ -56,6 +56,13 @@ function createLink(join: Join, urls: string[], code: string): Link {
     room = join(
       {
         appId: APP_ID,
+        ...(import.meta.env.VITE_TEST_STUN
+          ? {
+              rtcConfig: {
+                iceServers: [{ urls: import.meta.env.VITE_TEST_STUN }],
+              },
+            }
+          : {}),
         identity: "none",
         maxReceiveBytes: MAX_RECEIVE_BYTES,
         relayConfig: { urls, warnOnRelayFailure: false },
@@ -64,37 +71,57 @@ function createLink(join: Join, urls: string[], code: string): Link {
       code,
     );
     joinedAt = Date.now();
+    const active = room;
     messages = room.makeAction<JsonValue>("msg");
     blobs = room.makeAction<Blob>("blob");
-    messages.onMessage((data, { peerId }) =>
-      handlers.onMessage(peerId, data as unknown as Message),
+    messages.onMessage(
+      (data, { peerId }) =>
+        !closed &&
+        active === room &&
+        handlers.onMessage(peerId, data as unknown as Message),
     );
     blobs.onMessage((data, { peerId, metadata }) => {
+      if (closed || active !== room || !metadata) return;
       const { hash, type } = metadata as { hash: string; type: string };
-      handlers.onBlob(peerId, hash, new Blob([data], { type }));
+      if (
+        typeof hash === "string" &&
+        typeof type === "string" &&
+        type.length < 256
+      )
+        handlers.onBlob(peerId, hash, new Blob([data], { type }));
     });
-    blobs.onReceiveProgress((_progress, { metadata }) => {
-      if (metadata) handlers.onProgress((metadata as { hash: string }).hash);
+    blobs.onReceiveProgress((_progress, { metadata, peerId }) => {
+      if (!closed && active === room && metadata)
+        handlers.onProgress((metadata as { hash: string }).hash, peerId);
     });
-    room.onPeerJoin(({ peerId }) => handlers.onJoin(peerId));
-    room.onPeerLeave(({ peerId }) => handlers.onLeave(peerId));
+    room.onPeerJoin(
+      ({ peerId }) => !closed && active === room && handlers.onJoin(peerId),
+    );
+    room.onPeerLeave(
+      ({ peerId }) => !closed && active === room && handlers.onLeave(peerId),
+    );
   };
 
   const rejoin = async () => {
     const previous = room;
     const peerIds = Object.keys(previous?.getPeers() ?? {});
     room = messages = blobs = null;
-    await previous?.leave();
+    await previous?.leave().catch(() => undefined);
+    if (closed) return;
     peerIds.forEach((peerId) => handlers.onLeave(peerId));
     await connect();
   };
 
   const probe = async () => {
-    if (busy || closed || !room) return;
+    if (busy || closed) return;
     busy = true;
     try {
+      if (!room) return await connect();
       const alive = await hasLivePeer(room);
-      if (!alive && Date.now() - joinedAt > REJOIN_COOLDOWN_MS) await rejoin();
+      if (!closed && !alive && Date.now() - joinedAt > REJOIN_COOLDOWN_MS)
+        await rejoin();
+    } catch {
+      room = messages = blobs = null;
     } finally {
       busy = false;
     }
@@ -103,7 +130,7 @@ function createLink(join: Join, urls: string[], code: string): Link {
   return {
     start: (next) => {
       handlers = next;
-      void connect();
+      void probe();
     },
     send: (message, peerId) => {
       messages
@@ -119,7 +146,8 @@ function createLink(join: Join, urls: string[], code: string): Link {
     probe: () => void probe(),
     close: () => {
       closed = true;
-      void room?.leave();
+      void room?.leave().catch(() => undefined);
+      room = messages = blobs = null;
     },
   };
 }
@@ -128,9 +156,12 @@ async function hasLivePeer(room: Room): Promise<boolean> {
   const pings = Object.keys(room.getPeers()).map((peerId) =>
     Promise.race([room.ping(peerId), rejectAfter(PING_TIMEOUT_MS)]),
   );
-  return Promise.any(pings).then(
-    () => true,
-    () => false,
+  return (
+    pings.length > 0 &&
+    Promise.all(pings).then(
+      () => true,
+      () => false,
+    )
   );
 }
 

@@ -1,0 +1,37 @@
+Invariant 0 (Canonical) violated!
+
+Counterexample trace (4 states):
+  (* marks changed variables)
+
+State 0 of 3
+  order   = <<>>
+  removed = false
+  live    = 0
+  tomb    = false
+
+  --[ Add ]-->
+
+State 1 of 3
+  order   = <<1>>  (was: <<>>) *
+  removed = false
+  live    = 0
+  tomb    = false
+
+  --[ Add ]-->
+
+State 2 of 3
+  order   = <<1, 3>>  (was: <<1>>) *
+  removed = false
+  live    = 0
+  tomb    = false
+
+  --[ Add ]-->
+
+State 3 of 3 [FINAL]
+  order   = <<1, 3, 2>>  (was: <<1, 3>>) *
+  removed = false
+  live    = 0
+  tomb    = false
+
+  States explored: 23
+  Transitions: 82

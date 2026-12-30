@@ -1,0 +1,58 @@
+Liveness property violated: Agree
+
+Prefix trace (4 states):
+  (* marks changed variables)
+
+State 0 of 3
+  a      = <<1, 2, 1, 0>>
+  b      = <<2, 1, 2, 1>>
+  nostr  = <<0, 0, 0, 0>>
+  mqtt   = <<0, 0, 0, 0>>
+  online = false
+  done   = false
+
+  --[ (unnamed) ]-->
+
+State 1 of 3
+  a      = <<1, 2, 1, 0>>
+  b      = <<2, 1, 2, 1>>
+  nostr  = <<0, 0, 0, 0>>
+  mqtt   = <<0, 0, 0, 0>>
+  online = true  (was: false) *
+  done   = false
+
+  --[ (unnamed) ]-->
+
+State 2 of 3
+  a      = <<1, 2, 1, 0>>
+  b      = <<2, 1, 2, 1>>
+  nostr  = <<0, 0, 0, 0>>
+  mqtt   = <<0, 0, 0, 0>>
+  online = true
+  done   = true  (was: false) *
+
+  --[ (unnamed) ]-->
+
+State 3 of 3 [FINAL]
+  a      = <<1, 2, 1, 0>>
+  b      = <<2, 1, 2, 1>>
+  nostr  = <<0, 0, 0, 0>>
+  mqtt   = <<0, 0, 0, 0>>
+  online = true
+  done   = true
+
+Cycle (1 states):
+
+State 0
+  a      = <<1, 2, 1, 0>>
+  b      = <<2, 1, 2, 1>>
+  nostr  = <<0, 0, 0, 0>>
+  mqtt   = <<0, 0, 0, 0>>
+  online = true
+  done   = true
+
+Fairness information:
+  WF(action): enabled=false, taken=false: satisfied
+
+  States explored: 714
+  Transitions: 5136

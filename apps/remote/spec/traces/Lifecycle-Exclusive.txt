@@ -1,0 +1,75 @@
+Invariant 0 (Safe) violated!
+
+Counterexample trace (5 states):
+  (* marks changed variables)
+
+State 0 of 4
+  ready   = false
+  stopped = false
+  running = false
+  saved   = 2
+  target  = 0
+  active  = 1
+  phase   = 0
+  bytes   = false
+  held    = false
+  dest    = 0
+
+  --[ Restore ]-->
+
+State 1 of 4
+  ready   = true  (was: false) *
+  stopped = false
+  running = true  (was: false) *
+  saved   = 2
+  target  = 0
+  active  = 1
+  phase   = 0
+  bytes   = false
+  held    = false
+  dest    = 0
+
+  --[ Start ]-->
+
+State 2 of 4
+  ready   = true
+  stopped = false
+  running = true
+  saved   = 2
+  target  = 1  (was: 0) *
+  active  = 1
+  phase   = 1  (was: 0) *
+  bytes   = false
+  held    = false
+  dest    = 0
+
+  --[ Put ]-->
+
+State 3 of 4
+  ready   = true
+  stopped = false
+  running = true
+  saved   = 2
+  target  = 1
+  active  = 1
+  phase   = 2  (was: 1) *
+  bytes   = true  (was: false) *
+  held    = true  (was: false) *
+  dest    = 0
+
+  --[ OtherGC ]-->
+
+State 4 of 4 [FINAL]
+  ready   = true
+  stopped = false
+  running = true
+  saved   = 2
+  target  = 1
+  active  = 1
+  phase   = 2
+  bytes   = false  (was: true) *
+  held    = true
+  dest    = 0
+
+  States explored: 32
+  Transitions: 135

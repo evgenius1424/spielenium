@@ -8,10 +8,11 @@ export function useAddContent(engine: Engine) {
   const addFiles = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return;
+      const target = engine.importTarget();
       const id = toast.loading("Preparing your files…");
       const { added, failed } = await importFiles(
         files,
-        (batch) => engine.addItems(batch.items, batch.blobs),
+        (batch) => engine.addItems(batch.items, batch.blobs, target),
         (done, total) => {
           if (total > 0) toast.loading(`Adding ${done} of ${total}…`, { id });
         },
