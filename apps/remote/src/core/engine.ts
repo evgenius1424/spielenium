@@ -1,4 +1,6 @@
-import { mergeDecks, mergeRooms } from "./deck";
+import { digest } from "./digest";
+import { isNewer } from "./clock";
+import { canonicalDeck, mergeDecks, mergeRooms } from "./deck";
 import { valid } from "./wire";
 import type { RestoredDeck } from "./backup";
 import { createId, hashBlob } from "./ids";
@@ -73,6 +75,8 @@ export class Engine {
   private readonly listeners = new Set<() => void>();
   private readonly peers = new Map<string, LinkedPeer>();
   private readonly decks = new Map<string, StoredDeck>();
+  private readonly generations = new Map<string, number>();
+  private readonly deleted = new Map<string, Clock>();
   private readonly held = new Set<string>();
   private readonly inflight = new Map<string, { peer: string; at: number }>();
   private readonly blobWaiters = new Map<string, Set<() => void>>();
@@ -228,9 +232,15 @@ export class Engine {
 
     const stored = this.decks.get(deckId);
     if (!stored) return;
+    this.updateRoom({
+      deckId,
+      presented: this.nextClock(this.room.clock),
+      live: null,
+      blank: false,
+      paused: false,
+    });
     this.persistDeck(stored.deck);
     this.broadcast({ t: "deck", deck: stored.deck });
-    this.updateRoom({ deckId, live: null, blank: false, paused: false });
   }
 
   createDeck(name: string, id = createId()): string {
@@ -258,21 +268,48 @@ export class Engine {
     return this.room.deckId ?? this.createDeck("My deck", this.firstDeckId());
   }
 
+  captureImport() {
+    let target = this.room.deckId;
+    let generation = target ? this.generations.get(target) : undefined;
+    const cancelled = () =>
+      this.stopped || (!!target && generation !== this.generations.get(target));
+    return {
+      cancelled,
+      add: async ({
+        items,
+        blobs,
+      }: {
+        items: Item[];
+        blobs: Map<string, Blob>;
+      }) => {
+        if (cancelled()) return [];
+        if (!target) {
+          target = this.importTarget();
+          generation = this.generations.get(target);
+        }
+        return this.addItems(items, blobs, target);
+      },
+    };
+  }
+
   async addItems(
     items: Item[],
     blobs: Map<string, Blob>,
     deckId?: string,
-  ): Promise<void> {
-    if (this.stopped) return;
+  ): Promise<Item[]> {
+    if (this.stopped) return [];
     if (!this.ready)
       return new Promise((resolve) => {
-        this.cancelled.add(resolve);
+        const cancel = () => resolve([]);
+        this.cancelled.add(cancel);
         this.queued.push(() => {
-          this.cancelled.delete(resolve);
+          this.cancelled.delete(cancel);
           resolve(this.addItems(items, blobs, deckId));
         });
       });
     const target = deckId ?? this.importTarget();
+    const generation = this.generations.get(target);
+    if (!this.decks.has(target)) return [];
     await Promise.all(
       [...blobs].map(async ([hash, blob]) => {
         if (
@@ -284,7 +321,9 @@ export class Engine {
         await this.saveBytes(hash, blob);
       }),
     );
-    if (this.stopped) return;
+    if (this.stopped) return [];
+    if (this.generations.get(target) !== generation) return [];
+    let accepted: Item[] = [];
     this.editDeck(target, (deck) => {
       const known = new Set(deck.items.map(contentKey));
       const ids = new Set([
@@ -303,8 +342,10 @@ export class Engine {
           return true;
         })
         .map((i) => ({ ...i, position: ++position }));
+      accepted = fresh;
       return { ...deck, items: [...deck.items, ...fresh] };
     });
+    return accepted;
   }
 
   exportDecks(scope: "deck" | "all"): Deck[] {
@@ -419,13 +460,28 @@ export class Engine {
 
   async deleteDeck(deckId: string): Promise<void> {
     if (this.defer(() => void this.deleteDeck(deckId))) return;
+    const previous = this.decks.get(deckId);
+    if (!previous) return;
+    this.generations.set(deckId, (this.generations.get(deckId) ?? 0) + 1);
+    const removed = this.room.clock;
+    this.deleted.set(deckId, removed);
     this.decks.delete(deckId);
+    try {
+      await this.store.deleteDeck(deckId, removed);
+    } catch {
+      if (!this.stopped && this.deleted.get(deckId) === removed) {
+        this.deleted.delete(deckId);
+        this.decks.set(deckId, previous);
+        this.emit();
+      }
+      return;
+    }
+    if (this.stopped || this.deleted.get(deckId) !== removed) return;
 
     if (this.room.deckId === deckId) {
       this.updateRoom({ deckId: null, live: null, blank: false });
     }
-    await this.store.deleteDeck(deckId);
-    if (this.stopped) return;
+
     this.emit();
   }
 
@@ -501,8 +557,16 @@ export class Engine {
     if (this.stopped) return;
     const room = own && sibling ? mergeRooms(own, sibling) : (own ?? sibling);
     keys.forEach((key) => this.held.add(key));
-    stored.forEach((entry) => this.decks.set(entry.deck.id, entry));
+    for (const entry of stored) {
+      if ("deleted" in entry) this.deleted.set(entry.id, entry.deleted);
+      else
+        this.decks.set(entry.deck.id, {
+          ...entry,
+          deck: canonicalDeck(entry.deck),
+        });
+    }
     if (room) this.room = room;
+    this.checkPresentation();
     if (exclusive && this.role === "display") await this.dropStaleDecks();
     if (!this.stopped && exclusive) await this.collectGarbage();
     if (this.stopped) return;
@@ -528,7 +592,11 @@ export class Engine {
     for (const { deck } of stale) {
       if (this.stopped) return;
       this.decks.delete(deck.id);
-      await this.store.deleteDeck(deck.id);
+      try {
+        await this.store.deleteDeck(deck.id, this.room.clock);
+      } catch {
+        this.decks.set(deck.id, { deck, usedAt: 0 });
+      }
     }
   }
 
@@ -585,22 +653,41 @@ export class Engine {
     )
       return;
     switch (message.t) {
-      case "sync":
-        if ((message.status.sequence ?? 0) >= (peer.status?.sequence ?? 0))
-          peer.status = message.status;
-        if (message.deck) this.mergeDeck(message.deck);
-        this.mergeRoom(message.state);
+      case "digest": {
+        const current = this.currentDeck();
+        const room = message.room !== digest(this.room);
+        const deck =
+          message.deck !== null &&
+          (!current || message.deck !== digest(current));
+        if (room || deck)
+          peer.link.send({ t: "pull", room, deck }, peer.peerId);
+        if (!this.acceptStatus(peer, message.status)) return;
+        this.emit();
+        return;
+      }
+      case "pull": {
+        if (message.room)
+          peer.link.send({ t: "state", state: this.room }, peer.peerId);
+        const deck = this.currentDeck();
+        if (message.deck && deck)
+          peer.link.send({ t: "deck", deck }, peer.peerId);
+        return;
+      }
+      case "sync": {
+        const status = this.acceptStatus(peer, message.status);
+        const room = this.mergeRoom(message.state);
+        const deck = message.deck && this.mergeDeck(message.deck);
+        if (!status && !room && !deck) return;
         break;
+      }
       case "state":
-        this.mergeRoom(message.state);
+        if (!this.mergeRoom(message.state)) return;
         break;
       case "deck":
-        this.mergeDeck(message.deck);
+        if (!this.mergeDeck(message.deck)) return;
         break;
       case "status":
-        if ((message.status.sequence ?? 0) >= (peer.status?.sequence ?? 0))
-          peer.status = message.status;
-        this.emit();
+        if (this.acceptStatus(peer, message.status)) this.emit();
         return;
       case "want":
         void this.serve(peer, message.hash);
@@ -650,23 +737,56 @@ export class Engine {
     await peer.link.sendBlob(hash, blob, peer.peerId).catch(() => undefined);
   }
 
-  private mergeRoom(incoming: RoomState): void {
+  private acceptStatus(peer: LinkedPeer, status: Status) {
+    if (
+      peer.status &&
+      ((status.sequence ?? 0) < (peer.status.sequence ?? 0) ||
+        digest(peer.status) === digest(status))
+    )
+      return false;
+    peer.status = status;
+    return true;
+  }
+
+  private checkPresentation() {
+    const { deckId, presented } = this.room;
+    if (!deckId) return;
+    const deleted = this.deleted.get(deckId);
+    if (!deleted) return;
+    if (presented && isNewer(presented, deleted)) {
+      this.deleted.delete(deckId);
+      return;
+    }
+    this.room = {
+      ...this.room,
+      clock: this.nextClock(this.room.clock),
+      deckId: null,
+      live: null,
+      blank: false,
+    };
+  }
+
+  private mergeRoom(incoming: RoomState) {
     const merged = mergeRooms(this.room, incoming);
-    if (JSON.stringify(merged) === JSON.stringify(this.room)) return;
+    if (digest(merged) === digest(this.room)) return false;
     this.room = merged;
+    this.checkPresentation();
     if (this.room.deckId && !this.currentDeck()) this.importTarget();
-    void this.store.saveRoom(this.roomKey, merged);
-    this.broadcast({ t: "state", state: merged });
+    void this.store.saveRoom(this.roomKey, this.room);
+    this.broadcast({ t: "state", state: this.room });
+    return true;
   }
 
   private mergeDeck(incoming: Deck) {
+    if (this.deleted.has(incoming.id)) return false;
     const known = this.decks.get(incoming.id)?.deck;
     if (known && incoming.clock.n === 0) return;
     const deck =
       known && known.clock.n !== 0 ? mergeDecks(known, incoming) : incoming;
-    if (JSON.stringify(deck) === JSON.stringify(known)) return;
+    if (known && digest(deck) === digest(known)) return false;
     this.persistDeck(deck);
     this.broadcast({ t: "deck", deck });
+    return true;
   }
 
   private updateRoom(patch: Partial<RoomState>) {
@@ -696,9 +816,14 @@ export class Engine {
   }
 
   private persistDeck(deck: Deck): void {
+    deck = canonicalDeck(deck);
     const usedAt = Date.now();
     this.decks.set(deck.id, { deck, usedAt });
-    void this.store.saveDeck(deck, usedAt);
+    void this.store.saveDeck(
+      deck,
+      usedAt,
+      deck.id === this.room.deckId ? this.room.presented : undefined,
+    );
   }
 
   private nextClock(current: Clock | null): Clock {
@@ -797,13 +922,15 @@ export class Engine {
       }
     }
     this.pump();
-    if (this.peers.size)
+    if (this.peers.size) {
+      const deck = this.currentDeck();
       this.broadcast({
-        t: "sync",
-        state: this.room,
-        deck: this.currentDeck(),
+        t: "digest",
+        room: digest(this.room),
+        deck: deck ? digest(deck) : null,
         status: this.buildStatus(),
       });
+    }
     if (now - this.lastProbe > this.watchdogMs) {
       this.lastProbe = now;
       this.watchdogMs = Math.min(this.watchdogMs * 2, WATCHDOG_MAX_MS);

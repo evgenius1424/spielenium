@@ -27,7 +27,7 @@ check Calibration 'Liveness property violated: Done' <<< $'SPECIFICATION Unfair\
 label=lasso
 check Calibration 'Cycle' <<< $'INIT Init\nNEXT Loop\nPROPERTY Never'
 check Calibration pass <Calibration.cfg
-for model in Gossip Deck Lifecycle Transfer Connection Stage Queue Registers; do
+for model in Gossip Deck Lifecycle Transfer Connection Stage Queue Registers Digest; do
  check "$model" pass <"$model.cfg"
  label=witness
  { cat "$model.cfg"; echo "INVARIANT Witness"; } | check "$model" 'Witness.*violated'

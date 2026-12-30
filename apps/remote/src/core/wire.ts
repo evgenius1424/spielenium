@@ -2,6 +2,12 @@ import type { Message, Clock, Deck, RoomState, Status, BlobRef } from "./types";
 export function valid(m: Message) {
   try {
     switch (m.t) {
+      case "digest":
+        return (
+          hash(m.room) && (m.deck === null || hash(m.deck)) && status(m.status)
+        );
+      case "pull":
+        return typeof m.room === "boolean" && typeof m.deck === "boolean";
       case "sync":
         return room(m.state) && (!m.deck || deck(m.deck)) && status(m.status);
       case "deck":
@@ -41,6 +47,8 @@ function ref(b: BlobRef) {
 function room(r: RoomState) {
   return (
     clock(r.clock) &&
+    (r.presented === undefined ||
+      (clock(r.presented) && r.presented.n <= r.clock.n)) &&
     nullable(r.deckId) &&
     nullable(r.live) &&
     typeof r.blank === "boolean" &&
