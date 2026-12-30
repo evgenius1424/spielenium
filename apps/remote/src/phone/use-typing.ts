@@ -6,17 +6,21 @@ export function useTyping({
   onErase,
   onClear,
   onSubmit,
+  onExit,
 }: {
   query: string;
   onType: (key: string) => void;
   onErase: () => void;
   onClear: () => void;
   onSubmit: () => void;
+  onExit?: () => void;
 }): void {
   const press = useEffectEvent((event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.isComposing || isBusy(event.target)) return;
+    if (event.defaultPrevented || event.isComposing) return;
+    if (isBusy(event.target)) return;
     if (/^[\p{L}\p{N}]$/u.test(event.key)) onType(event.key);
+    else if (!query && event.key === "Escape" && onExit) onExit();
     else if (!query) return;
     else if (event.key === " ") onType(" ");
     else if (event.key === "Backspace") onErase();

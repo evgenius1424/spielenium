@@ -21,6 +21,7 @@ export function LiveBar({
   room,
   display,
   order,
+  isEditor,
   best,
   onShowBest,
   children,
@@ -30,6 +31,7 @@ export function LiveBar({
   room: RoomState;
   display: Status | undefined;
   order: string[];
+  isEditor: boolean;
   best: Item | null;
   onShowBest: () => void;
   children?: React.ReactNode;
@@ -105,11 +107,13 @@ export function LiveBar({
           </>
         ) : (
           <p className="text-muted-foreground">
-            {children
-              ? "Type a letter or tap to show."
-              : isDesktop
-                ? "Type a name and press Enter, or click to show."
-                : "Tap to show. Hold for a private look."}
+            {isEditor
+              ? "Pick an item to rename, show or remove it."
+              : children
+                ? "Type a letter or tap to show."
+                : isDesktop
+                  ? "Type a name and press Enter, or click to show."
+                  : "Tap to show. Hold for a private look."}
           </p>
         )}
         {children && <div className="ml-auto">{hide}</div>}

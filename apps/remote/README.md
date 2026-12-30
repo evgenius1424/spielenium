@@ -23,7 +23,8 @@ A room has no server copy, so at least one device holding the content must be on
 
 - On the phone, with the plus button.
 - On the screen, with **Add content**, by dropping files or folders, or by pasting pictures and text.
-- On any computer, by opening `/r/CODE`, which shows the whole deck for editing.
+- **Edit deck** on the screen opens the same editor as the remote, to rename, show or remove items and manage decks. It shows names, so it closes by itself when something goes on that screen, unless another screen is connected.
+- On any other computer, by opening `/r/CODE`.
 
 Every device can edit at the same time, also while offline. Additions, removals and renames are merged on the next connection.
 

@@ -32,6 +32,7 @@ export type Snapshot = {
   deck: Deck | null;
   decks: { id: string; name: string; count: number }[];
   devices: Status[];
+  self: Status;
   linked: boolean;
   have: number;
   total: number;
@@ -264,6 +265,7 @@ export class Engine {
   ): void {
     this.outcome = { ...this.outcome, ...patch };
     this.shareStatus();
+    this.emit();
   }
 
   async getBlob(hash: string): Promise<Blob | undefined> {
@@ -580,7 +582,8 @@ export class Engine {
   }
 
   private buildSnapshot(): Snapshot {
-    const { have, total } = this.buildStatus();
+    const self = this.buildStatus();
+    const { have, total } = self;
     const devices = new Map<string, Status>();
     for (const { status } of this.peers.values()) {
       if (status) devices.set(status.deviceId, status);
@@ -595,6 +598,7 @@ export class Engine {
         count: deck.items.length,
       })),
       devices: [...devices.values()],
+      self,
       linked: this.peers.size > 0,
       have,
       total,

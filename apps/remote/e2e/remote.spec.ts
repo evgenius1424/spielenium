@@ -167,6 +167,34 @@ test("a host finds names by typing and keeps going", async ({ browser }) => {
   await expect(screen.getByTestId("stage")).toHaveText("Lion");
 });
 
+test("the deck can be edited on the screen itself", async ({ browser }) => {
+  const { screen, phone } = await pair(browser);
+  await addWords(phone, "Tiger\nLion\nFox");
+  await screen.getByRole("button", { name: "Edit deck" }).click();
+  await tile(screen, "Lion").click();
+  await screen.getByRole("textbox", { name: "Name" }).fill("Big bfcat");
+  await screen.getByRole("textbox", { name: "Name" }).press("Enter");
+  await expect(tile(phone, "Big bfcat")).toBeVisible();
+  await screen.keyboard.press("Escape");
+  await expect(screen.getByRole("dialog")).toBeHidden();
+
+  await tile(screen, "Fox").click();
+  await screen.getByRole("button", { name: "Remove" }).click();
+  await expect(phone.locator("[data-item]")).toHaveCount(2);
+  await expect(screen.getByRole("dialog")).toBeHidden();
+
+  await screen.keyboard.type("b");
+  await expect(screen.locator("[data-item]")).toHaveCount(1);
+  await screen.keyboard.press("Escape");
+  await expect(screen.locator("[data-item]")).toHaveCount(2);
+
+  await tile(phone, "Tiger").click();
+  await expect(screen.getByRole("button", { name: "Done" })).toBeHidden();
+  await expect(screen.getByTestId("stage")).toHaveText("Tiger");
+  await expect(screen.getByTestId("blank")).toHaveCSS("opacity", "0");
+  await expect(screen.locator("body")).not.toContainText("bfcat");
+});
+
 test("the command menu runs the show from a computer", async ({ browser }) => {
   const { screen, phone } = await pair(browser);
   await addWords(phone, ANIMALS.join("\n"));

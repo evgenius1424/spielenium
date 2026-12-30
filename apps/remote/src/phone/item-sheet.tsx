@@ -11,12 +11,14 @@ import { Sheet } from "../shared/sheet";
 export function ItemSheet({
   engine,
   item,
+  description,
   isPlayed,
   onShow,
   onClose,
 }: {
   engine: Engine;
   item: Item | null;
+  description: string;
   isPlayed: boolean;
   onShow: (id: string) => void;
   onClose: () => void;
@@ -29,7 +31,7 @@ export function ItemSheet({
       open={item !== null}
       onOpenChange={(open) => !open && onClose()}
       title={shown?.label ?? ""}
-      description="Only you can see this."
+      description={description}
     >
       {shown && (
         <Body
@@ -65,9 +67,10 @@ function Body({
     onClose();
   };
 
-  const rename = () => {
-    const label = window.prompt("Name on your phone", item.label);
-    if (label) engine.renameItem(item.id, label);
+  const rename = (event: React.FocusEvent<HTMLInputElement>) => {
+    const label = event.target.value.trim();
+    if (!label) event.target.value = item.label;
+    else if (label !== item.label) engine.renameItem(item.id, label);
   };
 
   return (
@@ -93,10 +96,21 @@ function Body({
       >
         Show on screen
       </Button>
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <Secondary onClick={rename}>
-          <Pencil /> Rename
-        </Secondary>
+      <label className="mt-3 flex h-14 items-center gap-3 rounded-2xl border bg-card px-4 focus-within:border-white/40">
+        <Pencil className="size-5 shrink-0 text-muted-foreground" />
+        <input
+          defaultValue={item.label}
+          aria-label="Name"
+          autoComplete="off"
+          enterKeyHint="done"
+          onBlur={rename}
+          onKeyDown={(event) =>
+            event.key === "Enter" && event.currentTarget.blur()
+          }
+          className="min-w-0 flex-1 bg-transparent text-lg outline-none"
+        />
+      </label>
+      <div className="mt-3 grid grid-cols-2 gap-2">
         <Secondary onClick={act(() => engine.togglePlayed(item.id))}>
           <RotateCcw /> {isPlayed ? "Not shown" : "Skip"}
         </Secondary>
