@@ -289,12 +289,21 @@ export class Engine {
     return `${this.role}:${this.code}`;
   }
 
+  private get siblingRoomKey(): string {
+    return `${this.role === "display" ? "remote" : "display"}:${this.code}`;
+  }
+
   private async restore(): Promise<void> {
     const keys = await this.store.blobKeys();
-    const [stored, room] = await Promise.all([
+    const [stored, own, sibling] = await Promise.all([
       this.store.loadDecks(),
       this.store.loadRoom(this.roomKey),
+      this.store.loadRoom(this.siblingRoomKey),
     ]);
+    const room =
+      own && sibling && isNewer(sibling.clock, own.clock)
+        ? sibling
+        : (own ?? sibling);
     keys.forEach((key) => this.held.add(key));
     stored.forEach((entry) => this.decks.set(entry.deck.id, entry));
     if (room) this.room = room;

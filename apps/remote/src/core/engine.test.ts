@@ -168,6 +168,20 @@ describe("Engine", () => {
     }
   });
 
+  it("opens a room as a screen from what the same browser held as a remote", async () => {
+    const hub = new Hub();
+    const store = memoryStore();
+    const phone = await open(hub, "remote", store);
+    await addPictures(phone, 3);
+    phone.show(itemId(phone, 1));
+    await settle();
+    phone.stop();
+
+    const screen = await open(new Hub(), "display", store);
+    expect(liveLabel(screen)).toBe("picture 1");
+    expect(screen.getSnapshot()).toMatchObject({ have: 3, total: 3 });
+  });
+
   it("rejects a file whose content does not match its name", async () => {
     const hub = new Hub();
     const phone = await open(hub, "remote");

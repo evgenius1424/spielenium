@@ -76,6 +76,36 @@ test("the screen's address opens the remote for everyone else", async ({
   );
 });
 
+test("the screen moves to another device and the laptop closes", async ({
+  browser,
+}) => {
+  const { screen: laptop, phone } = await pair(browser);
+  const code = await laptop.getByTestId("room-code").innerText();
+  await laptop.getByRole("button", { name: "Add content" }).click();
+  await laptop.getByRole("textbox", { name: "Words" }).fill("Tiger\nLion");
+  await laptop.getByRole("button", { name: "Add words" }).click();
+  await tile(phone, "Tiger").click();
+  await expect(laptop.getByTestId("stage")).toHaveText("Tiger");
+
+  const tv = await (await browser.newContext()).newPage();
+  await tv.goto("/screen");
+  await tv.getByRole("button", { name: /Continue a room/ }).click();
+  await tv.getByRole("textbox", { name: "Screen code" }).fill(code);
+  await expect(tv.getByTestId("stage")).toHaveText("Tiger");
+  await expect(phone.getByTestId("connection")).toHaveText("2 screens");
+
+  await laptop.context().close();
+  await expect(phone.getByTestId("connection")).toHaveText("Connected");
+  await tile(phone, "Lion").click();
+  await expect(tv.getByTestId("stage")).toHaveText("Lion");
+  await expect(phone.getByTestId("delivery")).toHaveText("On screen");
+
+  await tv.context().close();
+  const later = await (await browser.newContext()).newPage();
+  await later.goto(`/screen/${code}`);
+  await expect(later.getByTestId("stage")).toHaveText("Lion");
+});
+
 test("the phone survives a reload and keeps its deck", async ({ browser }) => {
   const { screen, phone } = await pair(browser);
   await addWords(phone, "Elephant\nOctopus");

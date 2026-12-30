@@ -7,6 +7,7 @@ import {
   Link,
   ListChecks,
   MonitorPlay,
+  MonitorUp,
   Plus,
 } from "lucide-react";
 
@@ -18,12 +19,15 @@ import {
   openSession,
   remoteUrl,
   resetDisplayRoom,
+  screenUrl,
 } from "../core/session";
 import { useSnapshot } from "../lib/use-engine";
 import { isDesktop } from "../lib/device";
 import { useWakeLock } from "../lib/use-wake-lock";
 import { AddSheet } from "../shared/add-sheet";
-import { copyLink } from "../shared/copy-link";
+import { CodeForm } from "../phone/code-form";
+import { copyLink, SCREEN_COPIED } from "../shared/copy-link";
+import { Sheet } from "../shared/sheet";
 import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
 import { useAddContent } from "../shared/use-add-content";
 import { Overlay } from "./overlay";
@@ -36,12 +40,14 @@ const engine = openSession("display", displayRoom());
 history.replaceState(null, "", `/${engine.code}`);
 
 export default function DisplayApp() {
-  const { room, deck, linked, ready } = useSnapshot(engine);
+  const { room, deck, devices, ready } = useSnapshot(engine);
   const [isDropping, setIsDropping] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
+  const [isOpeningRoom, setIsOpeningRoom] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { addFiles, addWords } = useAddContent(engine);
   const isActive = useRecentActivity();
+  const linked = devices.some(({ role }) => role === "remote");
   const live = useMemo(
     () => deck?.items.find((item) => item.id === room.live) ?? null,
     [deck, room.live],
@@ -80,6 +86,16 @@ export default function DisplayApp() {
       keys: "B",
       run: () => engine.setBlank(!room.blank),
     },
+    {
+      label: "Copy link for another screen",
+      icon: MonitorUp,
+      run: () => void copyLink(screenUrl(engine.code), SCREEN_COPIED),
+    },
+    {
+      label: "Continue a room from another device",
+      icon: MonitorPlay,
+      run: () => setIsOpeningRoom(true),
+    },
     { label: "New room", icon: MonitorPlay, run: startOver },
   ];
 
@@ -111,6 +127,7 @@ export default function DisplayApp() {
             count={deck?.items.length ?? 0}
             onAdd={() => setIsAdding(true)}
             onCopy={() => void copyLink(url)}
+            onOpenRoom={() => setIsOpeningRoom(true)}
           />
         )}
         {live && isActive && (
@@ -167,6 +184,14 @@ export default function DisplayApp() {
           See and edit everything in a new tab
         </a>
       </AddSheet>
+      <Sheet
+        open={isOpeningRoom}
+        onOpenChange={setIsOpeningRoom}
+        title="Continue a room here"
+        description="Enter the room's code. This device becomes its screen, and other screens can stay open or be closed."
+      >
+        <CodeForm toUrl={screenUrl} />
+      </Sheet>
       <CommandMenu
         engine={engine}
         open={isMenuOpen}
