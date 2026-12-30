@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 
 import {
   Expand,
@@ -35,6 +35,11 @@ import { Pairing } from "./pairing";
 import { Stage } from "./stage";
 
 const OVERLAY_MS = 2_500;
+const EDITOR_ID = "deck-editor";
+
+const Remote = lazy(async () => ({
+  default: (await import("../phone/remote-app")).Remote,
+}));
 
 const engine = openSession("display", displayRoom());
 history.replaceState(null, "", `/${engine.code}`);
@@ -44,6 +49,7 @@ export default function DisplayApp() {
   const [isDropping, setIsDropping] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [isOpeningRoom, setIsOpeningRoom] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { addFiles, addWords } = useAddContent(engine);
   const isActive = useRecentActivity();
@@ -53,6 +59,13 @@ export default function DisplayApp() {
     [deck, room.live],
   );
   const url = remoteUrl(engine.code);
+
+  const isOnlyScreen = !devices.some(({ role }) => role === "display");
+  const [lastLive, setLastLive] = useState(room.live);
+  if (room.live !== lastLive) {
+    setLastLive(room.live);
+    if (room.live && isOnlyScreen) setIsEditing(false);
+  }
 
   useWakeLock();
   useKeyboard();
@@ -74,9 +87,9 @@ export default function DisplayApp() {
   const actions: Action[] = [
     { label: "Add content", icon: Plus, run: () => setIsAdding(true) },
     {
-      label: "See and edit the deck in a new tab",
+      label: "Edit deck",
       icon: ListChecks,
-      run: () => window.open(url, "_blank", "noopener"),
+      run: () => setIsEditing(true),
     },
     { label: "Copy link", icon: Link, run: () => void copyLink(url) },
     { label: "Full screen", icon: Expand, keys: "F", run: toggleFullscreen },
@@ -126,6 +139,7 @@ export default function DisplayApp() {
             linked={linked}
             count={deck?.items.length ?? 0}
             onAdd={() => setIsAdding(true)}
+            onEdit={() => setIsEditing(true)}
             onCopy={() => void copyLink(url)}
             onOpenRoom={() => setIsOpeningRoom(true)}
           />
@@ -139,6 +153,9 @@ export default function DisplayApp() {
               <>
                 <ChromeButton onClick={() => setIsAdding(true)}>
                   Add content
+                </ChromeButton>
+                <ChromeButton onClick={() => setIsEditing(true)}>
+                  Edit deck
                 </ChromeButton>
                 <ChromeButton onClick={() => void copyLink(url)}>
                   Copy link
@@ -175,14 +192,16 @@ export default function DisplayApp() {
           void addWords(text);
         }}
       >
-        <a
-          href={url}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-4 block text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        <button
+          type="button"
+          onClick={() => {
+            setIsAdding(false);
+            setIsEditing(true);
+          }}
+          className="mt-4 block w-full text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
-          See and edit everything in a new tab
-        </a>
+          See and edit everything in the deck
+        </button>
       </AddSheet>
       <Sheet
         open={isOpeningRoom}
@@ -192,13 +211,24 @@ export default function DisplayApp() {
       >
         <CodeForm toUrl={screenUrl} />
       </Sheet>
-      <CommandMenu
-        engine={engine}
-        open={isMenuOpen}
-        onOpenChange={setIsMenuOpen}
-        placeholder="What do you want to do?"
-        actions={actions}
-      />
+      {isEditing ? (
+        <div
+          id={EDITOR_ID}
+          className="fixed inset-0 z-40 animate-in bg-background duration-200 fade-in"
+        >
+          <Suspense fallback={null}>
+            <Remote engine={engine} onExit={() => setIsEditing(false)} />
+          </Suspense>
+        </div>
+      ) : (
+        <CommandMenu
+          engine={engine}
+          open={isMenuOpen}
+          onOpenChange={setIsMenuOpen}
+          placeholder="What do you want to do?"
+          actions={actions}
+        />
+      )}
       <Toaster theme="dark" position="top-center" />
     </div>
   );
@@ -239,6 +269,7 @@ function useKeyboard(): void {
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.getElementById(EDITOR_ID)) return;
       if (isTyping(event.target)) return;
       if (event.key === "Enter" && isControl(event.target)) return;
       const action = {

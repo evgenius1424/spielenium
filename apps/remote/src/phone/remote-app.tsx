@@ -55,8 +55,14 @@ export default function RemoteApp({ code }: { code: string }) {
   return <Remote engine={session} />;
 }
 
-function Remote({ engine }: { engine: Engine }) {
-  const { deck, decks, room, devices, ready } = useSnapshot(engine);
+export function Remote({
+  engine,
+  onExit,
+}: {
+  engine: Engine;
+  onExit?: () => void;
+}) {
+  const { deck, decks, room, devices, self, ready } = useSnapshot(engine);
   const [query, setQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [group, setGroup] = useState<string | null>(null);
@@ -97,7 +103,10 @@ function Remote({ engine }: { engine: Engine }) {
   const canPad = keyboards.length > 0 && items.length >= PAD_MIN_ITEMS;
   const hasPad = canPad && wantsPad;
   const order = useMemo(() => visible.map((item) => item.id), [visible]);
-  const display = combineDisplays(devices, room.live);
+  const display = combineDisplays(
+    engine.role === "display" ? [self, ...devices] : devices,
+    room.live,
+  );
   const openItem = items.find((item) => item.id === openItemId) ?? null;
 
   useWakeLock();
@@ -107,6 +116,7 @@ function Remote({ engine }: { engine: Engine }) {
     engine.show(id);
     navigator.vibrate?.(12);
     setQuery("");
+    onExit?.();
   };
 
   const type = (key: string) =>
@@ -130,6 +140,7 @@ function Remote({ engine }: { engine: Engine }) {
     onErase: erase,
     onClear: clear,
     onSubmit: showBest,
+    onExit,
   });
 
   const changeSort = (next: Sort) => {
@@ -195,11 +206,13 @@ function Remote({ engine }: { engine: Engine }) {
       icon: MonitorUp,
       run: () => void copyLink(screenUrl(engine.code), SCREEN_COPIED),
     },
-    {
-      label: "Use this device as the screen",
-      icon: MonitorPlay,
-      run: () => location.assign(screenUrl(engine.code)),
-    },
+    onExit
+      ? { label: "Back to the screen", icon: MonitorPlay, run: onExit }
+      : {
+          label: "Use this device as the screen",
+          icon: MonitorPlay,
+          run: () => location.assign(screenUrl(engine.code)),
+        },
   ];
 
   if (!ready) return null;
@@ -207,9 +220,13 @@ function Remote({ engine }: { engine: Engine }) {
   return (
     <main
       className="flex h-dvh flex-col overflow-hidden select-none"
-      onDragOver={(event) => event.preventDefault()}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onDrop={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         void readDrop(event.dataTransfer).then(addFiles);
       }}
     >
@@ -223,14 +240,24 @@ function Remote({ engine }: { engine: Engine }) {
           onTask={setDeckTask}
         />
         <div className="ml-auto flex items-center gap-1">
-          <ConnectionButton
-            engine={engine}
-            display={display}
-            devices={devices}
-          />
+          {!onExit && (
+            <ConnectionButton
+              engine={engine}
+              display={display}
+              devices={devices}
+            />
+          )}
           <IconButton label="Add" onClick={() => setIsAdding(true)}>
             <Plus />
           </IconButton>
+          {onExit && (
+            <Button
+              onClick={onExit}
+              className="ml-1 h-11 rounded-full px-5 text-[15px]"
+            >
+              Done
+            </Button>
+          )}
         </div>
       </header>
 
@@ -298,7 +325,7 @@ function Remote({ engine }: { engine: Engine }) {
           played={played}
           hasRail={sort === "label" && !query && !hasPad}
           query={query}
-          onShow={show}
+          onShow={onExit ? setOpenItemId : show}
           onOpen={setOpenItemId}
         />
       )}
@@ -310,6 +337,7 @@ function Remote({ engine }: { engine: Engine }) {
           room={room}
           display={display}
           order={order}
+          isEditor={onExit !== undefined}
           best={best}
           onShowBest={showBest}
         >
@@ -356,11 +384,14 @@ function Remote({ engine }: { engine: Engine }) {
       <ItemSheet
         engine={engine}
         item={openItem}
+        description={
+          onExit ? "Changes reach every device." : "Only you can see this."
+        }
         isPlayed={openItem !== null && played.has(openItem.id)}
         onShow={show}
         onClose={() => setOpenItemId(null)}
       />
-      <Toaster theme="dark" position="top-center" />
+      {!onExit && <Toaster theme="dark" position="top-center" />}
     </main>
   );
 }
