@@ -130,7 +130,7 @@ async function run(seed: number) {
       e.renameItem("n" + i, "edited" + i);
       drain(pick(10));
     }
-    nodes[0]!.removeItem("a");
+    nodes[0]!.removeItems(["a"]);
     const index = pick(3);
     nodes[index]!.stop();
     nodes[index] = open(index);

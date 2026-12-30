@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 
 import {
+  Archive,
+  ArchiveRestore,
+  ClipboardPaste,
   Expand,
   Eye,
   EyeOff,
   Link,
   ListChecks,
   MonitorPlay,
+  MonitorUp,
   Plus,
 } from "lucide-react";
 
@@ -18,40 +22,62 @@ import {
   openSession,
   remoteUrl,
   resetDisplayRoom,
+  screenUrl,
 } from "../core/session";
 import { useSnapshot } from "../lib/use-engine";
 import { isDesktop } from "../lib/device";
 import { useWakeLock } from "../lib/use-wake-lock";
 import { AddSheet } from "../shared/add-sheet";
-import { copyLink } from "../shared/copy-link";
+import { CodeForm } from "../phone/code-form";
+import { copyLink, SCREEN_COPIED } from "../shared/copy-link";
+import { Sheet } from "../shared/sheet";
+import { pickBackup, saveBackup } from "../shared/backup";
 import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
+import { usePaste } from "../shared/use-paste";
 import { useAddContent } from "../shared/use-add-content";
 import { Overlay } from "./overlay";
 import { Pairing } from "./pairing";
 import { Stage } from "./stage";
 
 const OVERLAY_MS = 2_500;
+const EDITOR_ID = "deck-editor";
+
+const Remote = lazy(async () => ({
+  default: (await import("../phone/remote-app")).Remote,
+}));
 
 const engine = openSession("display", displayRoom());
 history.replaceState(null, "", `/${engine.code}`);
 
 export default function DisplayApp() {
-  const { room, deck, linked, ready } = useSnapshot(engine);
+  const { room, deck, devices, ready } = useSnapshot(engine);
   const [isDropping, setIsDropping] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
+  const [isOpeningRoom, setIsOpeningRoom] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { addFiles, addWords } = useAddContent(engine);
   const isActive = useRecentActivity();
+  const linked = devices.some(({ role }) => role === "remote");
   const live = useMemo(
     () => deck?.items.find((item) => item.id === room.live) ?? null,
     [deck, room.live],
   );
   const url = remoteUrl(engine.code);
 
+  const isOnlyScreen = !devices.some(({ role }) => role === "display");
+  const [lastLive, setLastLive] = useState(room.live);
+  if (room.live !== lastLive) {
+    setLastLive(room.live);
+    if (room.live && isOnlyScreen) setIsEditing(false);
+  }
+
   useWakeLock();
   useKeyboard();
 
-  usePaste(addFiles, addWords);
+  const { paste, nameSheet } = usePaste(engine, !isEditing, () =>
+    setIsAdding(false),
+  );
 
   const drop = (event: React.DragEvent) => {
     event.preventDefault();
@@ -67,10 +93,25 @@ export default function DisplayApp() {
 
   const actions: Action[] = [
     { label: "Add content", icon: Plus, run: () => setIsAdding(true) },
+    { label: "Paste picture or words", icon: ClipboardPaste, run: paste },
     {
-      label: "See and edit the deck in a new tab",
+      label: "Edit deck",
       icon: ListChecks,
-      run: () => window.open(url, "_blank", "noopener"),
+      run: () => setIsEditing(true),
+    },
+    ...(deck
+      ? [
+          {
+            label: "Back up this deck",
+            icon: Archive,
+            run: () => void saveBackup(engine, "deck"),
+          },
+        ]
+      : []),
+    {
+      label: "Restore a backup",
+      icon: ArchiveRestore,
+      run: () => pickBackup(addFiles),
     },
     { label: "Copy link", icon: Link, run: () => void copyLink(url) },
     { label: "Full screen", icon: Expand, keys: "F", run: toggleFullscreen },
@@ -79,6 +120,16 @@ export default function DisplayApp() {
       icon: room.blank ? Eye : EyeOff,
       keys: "B",
       run: () => engine.setBlank(!room.blank),
+    },
+    {
+      label: "Copy link for another screen",
+      icon: MonitorUp,
+      run: () => void copyLink(screenUrl(engine.code), SCREEN_COPIED),
+    },
+    {
+      label: "Continue a room from another device",
+      icon: MonitorPlay,
+      run: () => setIsOpeningRoom(true),
     },
     { label: "New room", icon: MonitorPlay, run: startOver },
   ];
@@ -110,7 +161,9 @@ export default function DisplayApp() {
             linked={linked}
             count={deck?.items.length ?? 0}
             onAdd={() => setIsAdding(true)}
+            onEdit={() => setIsEditing(true)}
             onCopy={() => void copyLink(url)}
+            onOpenRoom={() => setIsOpeningRoom(true)}
           />
         )}
         {live && isActive && (
@@ -122,6 +175,9 @@ export default function DisplayApp() {
               <>
                 <ChromeButton onClick={() => setIsAdding(true)}>
                   Add content
+                </ChromeButton>
+                <ChromeButton onClick={() => setIsEditing(true)}>
+                  Edit deck
                 </ChromeButton>
                 <ChromeButton onClick={() => void copyLink(url)}>
                   Copy link
@@ -157,23 +213,46 @@ export default function DisplayApp() {
           setIsAdding(false);
           void addWords(text);
         }}
+        onPaste={paste}
       >
-        <a
-          href={url}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-4 block text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        <button
+          type="button"
+          onClick={() => {
+            setIsAdding(false);
+            setIsEditing(true);
+          }}
+          className="mt-4 block w-full text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
-          See and edit everything in a new tab
-        </a>
+          See and edit everything in the deck
+        </button>
       </AddSheet>
-      <CommandMenu
-        engine={engine}
-        open={isMenuOpen}
-        onOpenChange={setIsMenuOpen}
-        placeholder="What do you want to do?"
-        actions={actions}
-      />
+      {nameSheet}
+      <Sheet
+        open={isOpeningRoom}
+        onOpenChange={setIsOpeningRoom}
+        title="Continue a room here"
+        description="Enter the room's code. This device becomes its screen, and other screens can stay open or be closed."
+      >
+        <CodeForm toUrl={screenUrl} />
+      </Sheet>
+      {isEditing ? (
+        <div
+          id={EDITOR_ID}
+          className="fixed inset-0 z-40 animate-in bg-background duration-200 fade-in"
+        >
+          <Suspense fallback={null}>
+            <Remote engine={engine} onExit={() => setIsEditing(false)} />
+          </Suspense>
+        </div>
+      ) : (
+        <CommandMenu
+          engine={engine}
+          open={isMenuOpen}
+          onOpenChange={setIsMenuOpen}
+          placeholder="What do you want to do?"
+          actions={actions}
+        />
+      )}
       <Toaster theme="dark" position="top-center" />
     </div>
   );
@@ -214,6 +293,7 @@ function useKeyboard(): void {
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.getElementById(EDITOR_ID)) return;
       if (isTyping(event.target)) return;
       if (event.key === "Enter" && isControl(event.target)) return;
       const action = {
@@ -233,22 +313,6 @@ function useKeyboard(): void {
     window.addEventListener("keydown", press);
     return () => window.removeEventListener("keydown", press);
   }, []);
-}
-
-function usePaste(
-  onFiles: (files: File[]) => Promise<void>,
-  onWords: (text: string) => Promise<void>,
-): void {
-  useEffect(() => {
-    const paste = (event: ClipboardEvent) => {
-      if (isTyping(event.target)) return;
-      const files = [...(event.clipboardData?.files ?? [])];
-      if (files.length > 0) void onFiles(files);
-      else void onWords(event.clipboardData?.getData("text/plain") ?? "");
-    };
-    window.addEventListener("paste", paste);
-    return () => window.removeEventListener("paste", paste);
-  }, [onFiles, onWords]);
 }
 
 function isTyping(target: EventTarget | null): boolean {

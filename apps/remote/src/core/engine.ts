@@ -1,5 +1,6 @@
 import { mergeDecks, mergeRooms } from "./deck";
 import { valid } from "./wire";
+import type { RestoredDeck } from "./backup";
 import { createId, hashBlob } from "./ids";
 import type {
   Clock,
@@ -32,10 +33,16 @@ export type Snapshot = {
   deck: Deck | null;
   decks: { id: string; name: string; count: number }[];
   devices: Status[];
+  self: Status;
   linked: boolean;
   have: number;
   total: number;
   stored: number;
+};
+
+export type Removal = {
+  deckId: string;
+  entries: { item: Item; index: number; wasPlayed: boolean }[];
 };
 
 export type EngineOptions = {
@@ -300,17 +307,83 @@ export class Engine {
     });
   }
 
-  removeItem(itemId: string): void {
-    if (this.defer(() => this.removeItem(itemId))) return;
+  exportDecks(scope: "deck" | "all"): Deck[] {
+    const current = this.currentDeck();
+    const others = this.recentDecks()
+      .map(({ deck }) => deck)
+      .filter(({ id }) => id !== current?.id);
+    return [...(current ? [current] : []), ...(scope === "all" ? others : [])];
+  }
 
+  async restoreDecks(restored: RestoredDeck[]): Promise<void> {
+    const ids: string[] = [];
+    for (const { name, items, blobs } of restored) {
+      if (this.stopped) return;
+      await Promise.all(
+        [...blobs].map(async ([hash, blob]) => {
+          if (!(await this.verify(hash, blob)))
+            throw Error("Invalid backup file");
+          if (!this.stopped) await this.saveBytes(hash, blob);
+        }),
+      );
+      if (this.stopped) return;
+      const isTaken = [...this.decks.values()].some(
+        ({ deck }) => deck.name === name,
+      );
+      const deck: Deck = {
+        id: createId(),
+        name: isTaken ? `${name} (restored)` : name,
+        owner: this.browserId,
+        clock: this.nextClock(null),
+        items: items.map((item, index) => ({ ...item, position: index + 1 })),
+      };
+      this.persistDeck(deck);
+      ids.push(deck.id);
+    }
+    if (ids[0]) this.present(ids[0]);
+  }
+
+  removeItems(itemIds: string[]): Removal | null {
+    if (this.defer(() => this.removeItems(itemIds))) return null;
     const deck = this.currentDeck();
-    if (!deck) return;
+    const gone = new Set(itemIds);
+    const entries = (deck?.items ?? []).flatMap((item, index) =>
+      gone.has(item.id)
+        ? [{ item, index, wasPlayed: this.room.played.includes(item.id) }]
+        : [],
+    );
+    if (!deck || entries.length === 0) return null;
     this.editDeck(deck.id, (current) => ({
       ...current,
-      items: current.items.filter((item) => item.id !== itemId),
-      removed: [...(current.removed ?? []), itemId],
+      items: current.items.filter((item) => !gone.has(item.id)),
+      removed: [
+        ...(current.removed ?? []),
+        ...entries.map(({ item }) => item.id),
+      ],
     }));
-    if (this.room.live === itemId) this.updateRoom({ live: null });
+    if (this.room.live && gone.has(this.room.live)) {
+      this.updateRoom({ live: null });
+    }
+    return { deckId: deck.id, entries };
+  }
+
+  undoRemoval({ deckId, entries }: Removal): void {
+    if (this.defer(() => this.undoRemoval({ deckId, entries }))) return;
+    const restored = entries.map((entry) => ({
+      ...entry,
+      item: { ...entry.item, id: createId() },
+    }));
+    this.editDeck(deckId, (deck) => {
+      const items = [...deck.items];
+      restored.forEach(({ item, index }) => items.splice(index, 0, item));
+      return { ...deck, items };
+    });
+    const played = restored.filter(({ wasPlayed }) => wasPlayed);
+    if (played.length > 0) {
+      this.updateRoom({
+        played: [...this.room.played, ...played.map(({ item }) => item.id)],
+      });
+    }
   }
 
   renameItem(itemId: string, label: string): void {
@@ -364,6 +437,7 @@ export class Engine {
     this.outcome = { ...this.outcome, ...patch };
     if (patch.failed) this.outcome.showing = null;
     this.shareStatus();
+    this.emit();
   }
 
   async getBlob(hash: string): Promise<Blob | undefined> {
@@ -411,15 +485,21 @@ export class Engine {
     return `${this.role}:${this.code}`;
   }
 
+  private get siblingRoomKey(): string {
+    return `${this.role === "display" ? "remote" : "display"}:${this.code}`;
+  }
+
   private async restore(exclusive: boolean): Promise<void> {
     if (this.stopped) return;
     const keys = await this.store.blobKeys();
     if (this.stopped) return;
-    const [stored, room] = await Promise.all([
+    const [stored, own, sibling] = await Promise.all([
       this.store.loadDecks(),
       this.store.loadRoom(this.roomKey),
+      this.store.loadRoom(this.siblingRoomKey),
     ]);
     if (this.stopped) return;
+    const room = own && sibling ? mergeRooms(own, sibling) : (own ?? sibling);
     keys.forEach((key) => this.held.add(key));
     stored.forEach((entry) => this.decks.set(entry.deck.id, entry));
     if (room) this.room = room;
@@ -769,7 +849,8 @@ export class Engine {
   }
 
   private buildSnapshot(): Snapshot {
-    const { have, total } = this.buildStatus();
+    const self = this.buildStatus();
+    const { have, total } = self;
     const devices = new Map<string, Status>();
     for (const { status } of this.peers.values()) {
       if (
@@ -800,6 +881,7 @@ export class Engine {
         count: deck.items.length,
       })),
       devices: [...devices.values()],
+      self,
       linked: this.peers.size > 0,
       have,
       total,

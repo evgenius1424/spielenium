@@ -1,5 +1,11 @@
 import { unzip } from "fflate";
 
+import {
+  isManifest,
+  readBackup,
+  type RestoredDeck,
+  splitBackups,
+} from "./backup";
 import { createId, hashBlob } from "./ids";
 import type { BlobRef, Item } from "./types";
 
@@ -29,42 +35,67 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 const KEEP_ORIGINAL = new Set(["image/gif", "image/svg+xml"]);
 
 export type Batch = { items: Item[]; blobs: Map<string, Blob> };
-export type ImportResult = { added: number; failed: number };
+export type ImportTarget = {
+  add: (batch: Batch) => Promise<void>;
+  restore: (decks: RestoredDeck[]) => Promise<void>;
+};
+export type ImportResult = {
+  added: number;
+  restored: number;
+  failed: number;
+  items: Item[];
+};
 type Source = { path: string; blob: Blob };
 
 export async function importFiles(
   files: File[],
-  commit: (batch: Batch) => Promise<void>,
+  target: ImportTarget,
   onProgress: (done: number, total: number) => void,
 ): Promise<ImportResult> {
+  const loose: Source[] = [];
   const sources: Source[] = [];
   const direct: Item[] = [];
   let failed = 0;
+  let restored = 0;
+
+  const collect = async (found: Source[]) => {
+    const { backups, rest } = splitBackups(found);
+    sources.push(...rest);
+    for (const backup of backups) {
+      try {
+        const { decks, failed: broken } = await readBackup(backup);
+        await target.restore(decks);
+        restored += decks.reduce((sum, { items }) => sum + items.length, 0);
+        failed += broken;
+      } catch {
+        failed += 1;
+      }
+    }
+  };
 
   for (const file of files) {
     try {
       const extension = extensionOf(file.name);
-      if (extension === "zip") sources.push(...(await readZip(file)));
+      const path = file.webkitRelativePath || file.name;
+      if (extension === "zip") await collect(await readZip(file));
+      else if (isManifest(path)) loose.push({ path, blob: file });
       else if (extension === "json")
         direct.push(...parseJson(await file.text()));
       else if (extension === "txt" || extension === "csv")
         direct.push(...parseList(await file.text()));
-      else
-        sources.push({
-          path: file.webkitRelativePath || file.name,
-          blob: file,
-        });
+      else loose.push({ path, blob: file });
     } catch {
       failed += 1;
     }
   }
 
-  if (direct.length > 0) await commit({ items: direct, blobs: new Map() });
+  await collect(loose);
+  if (direct.length > 0) await target.add({ items: direct, blobs: new Map() });
 
   const ordered = stripSharedRoot(sources).sort((a, b) =>
     compareLabels(a.path, b.path),
   );
-  let added = direct.length;
+  const items = [...direct];
   for (let index = 0; index < ordered.length; index += IMPORT_BATCH) {
     onProgress(index, ordered.length);
     const batch: Batch = { items: [], blobs: new Map() };
@@ -77,11 +108,11 @@ export async function importFiles(
       if (result.status === "fulfilled") batch.items.push(result.value);
       else failed += 1;
     }
-    if (batch.items.length > 0) await commit(batch);
-    added += batch.items.length;
+    if (batch.items.length > 0) await target.add(batch);
+    items.push(...batch.items);
   }
   onProgress(ordered.length, ordered.length);
-  return { added, failed };
+  return { added: items.length, restored, failed, items };
 }
 
 export function parseList(text: string): Item[] {
@@ -287,17 +318,21 @@ async function readZip(file: File): Promise<Source[]> {
         bytes,
         {
           filter: ({ name, originalSize }) =>
-            isMediaPath(name) && originalSize <= MAX_MEDIA_BYTES,
+            !name.endsWith("/") && originalSize <= MAX_MEDIA_BYTES,
         },
         (error, result) => (error ? reject(error) : resolve(result)),
       ),
   );
-  return Object.entries(entries).map(([path, data]) => ({
-    path,
-    blob: new Blob([data as Uint8Array<ArrayBuffer>], {
-      type: MIME_BY_EXTENSION[extensionOf(path)],
-    }),
-  }));
+  const paths = Object.keys(entries);
+  const isBackup = paths.some(isManifest);
+  return paths
+    .filter((path) => isBackup || isMediaPath(path))
+    .map((path) => ({
+      path,
+      blob: new Blob([entries[path] as Uint8Array<ArrayBuffer>], {
+        type: MIME_BY_EXTENSION[extensionOf(path)],
+      }),
+    }));
 }
 
 function isMediaPath(path: string): boolean {

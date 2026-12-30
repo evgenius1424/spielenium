@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import {
   type Browser,
   devices,
@@ -76,6 +78,36 @@ test("the screen's address opens the remote for everyone else", async ({
   );
 });
 
+test("the screen moves to another device and the laptop closes", async ({
+  browser,
+}) => {
+  const { screen: laptop, phone } = await pair(browser);
+  const code = await laptop.getByTestId("room-code").innerText();
+  await laptop.getByRole("button", { name: "Add content" }).click();
+  await laptop.getByRole("textbox", { name: "Words" }).fill("Tiger\nLion");
+  await laptop.getByRole("button", { name: "Add words" }).click();
+  await tile(phone, "Tiger").click();
+  await expect(laptop.getByTestId("stage")).toHaveText("Tiger");
+
+  const tv = await (await browser.newContext()).newPage();
+  await tv.goto("/screen");
+  await tv.getByRole("button", { name: /Continue a room/ }).click();
+  await tv.getByRole("textbox", { name: "Screen code" }).fill(code);
+  await expect(tv.getByTestId("stage")).toHaveText("Tiger");
+  await expect(phone.getByTestId("connection")).toHaveText("2 screens");
+
+  await laptop.context().close();
+  await expect(phone.getByTestId("connection")).toHaveText("Connected");
+  await tile(phone, "Lion").click();
+  await expect(tv.getByTestId("stage")).toHaveText("Lion");
+  await expect(phone.getByTestId("delivery")).toHaveText("On screen");
+
+  await tv.context().close();
+  const later = await (await browser.newContext()).newPage();
+  await later.goto(`/screen/${code}`);
+  await expect(later.getByTestId("stage")).toHaveText("Lion");
+});
+
 test("the phone survives a reload and keeps its deck", async ({ browser }) => {
   const { screen, phone } = await pair(browser);
   await addWords(phone, "Elephant\nOctopus");
@@ -135,6 +167,108 @@ test("a host finds names by typing and keeps going", async ({ browser }) => {
   await laptop.keyboard.type("lio");
   await laptop.keyboard.press("Enter");
   await expect(screen.getByTestId("stage")).toHaveText("Lion");
+});
+
+test("the deck can be edited on the screen itself", async ({ browser }) => {
+  const { screen, phone } = await pair(browser);
+  await addWords(phone, "Tiger\nLion\nFox");
+  await screen.getByRole("button", { name: "Edit deck" }).click();
+  await tile(screen, "Lion").click();
+  await screen.getByRole("textbox", { name: "Name" }).fill("Big bfcat");
+  await screen.getByRole("textbox", { name: "Name" }).press("Enter");
+  await expect(tile(phone, "Big bfcat")).toBeVisible();
+  await screen.keyboard.press("Escape");
+  await expect(screen.getByRole("dialog")).toBeHidden();
+
+  await tile(screen, "Fox").click();
+  await screen.getByRole("button", { name: "Remove" }).click();
+  await expect(phone.locator("[data-item]")).toHaveCount(2);
+  await expect(screen.getByRole("dialog")).toBeHidden();
+
+  await screen.keyboard.type("b");
+  await expect(screen.locator("[data-item]")).toHaveCount(1);
+  await screen.keyboard.press("Escape");
+  await expect(screen.locator("[data-item]")).toHaveCount(2);
+
+  await tile(phone, "Tiger").click();
+  await expect(screen.getByRole("button", { name: "Done" })).toBeHidden();
+  await expect(screen.getByTestId("stage")).toHaveText("Tiger");
+  await expect(screen.getByTestId("blank")).toHaveCSS("opacity", "0");
+  await expect(screen.locator("body")).not.toContainText("bfcat");
+});
+
+test("the editor works from the keyboard", async ({ browser }) => {
+  const { screen, phone } = await pair(browser);
+  await addWords(phone, "Ant\nBear\nCat\nDog\nEagle");
+  await screen.getByRole("button", { name: "Edit deck" }).click();
+  await expect(screen.locator("[data-item]")).toHaveCount(5);
+  const items = phone.locator("[data-item]");
+  const selected = screen.locator("[data-selected=true]");
+
+  await screen.keyboard.press("ArrowRight");
+  await screen.keyboard.press("ArrowRight");
+  await expect(selected).toHaveText(["Bear"]);
+  await screen.keyboard.press("Backspace");
+  await expect(items).toHaveText(["Ant", "Cat", "Dog", "Eagle"]);
+  await expect(selected).toHaveText(["Cat"]);
+  await screen.keyboard.press("ControlOrMeta+z");
+  await expect(items).toHaveText(["Ant", "Bear", "Cat", "Dog", "Eagle"]);
+
+  await screen.keyboard.press("Shift+ArrowRight");
+  await expect(selected).toHaveText(["Cat", "Dog"]);
+  await screen.keyboard.press("Delete");
+  await expect(items).toHaveText(["Ant", "Bear", "Eagle"]);
+  await screen.getByRole("button", { name: "Undo" }).click();
+  await expect(items).toHaveCount(5);
+
+  await tile(screen, "Ant").click();
+  await screen.keyboard.press("ArrowRight");
+  await expect(screen.getByRole("dialog")).toContainText("Bear");
+  await screen.keyboard.press("F2");
+  await screen.keyboard.type("Panda");
+  await screen.keyboard.press("Enter");
+  await expect(tile(phone, "Panda")).toBeVisible();
+  await screen.keyboard.press("Escape");
+  await expect(screen.getByRole("dialog")).toBeHidden();
+
+  await screen.keyboard.type("ea");
+  await screen.keyboard.press("Backspace");
+  await screen.keyboard.press("Backspace");
+  await screen.keyboard.press("Backspace");
+  await expect(items).toHaveCount(5);
+  await screen.keyboard.press("Escape");
+  await expect(screen.getByRole("button", { name: "Done" })).toBeHidden();
+});
+
+test("a copied picture can be pasted and named", async ({ browser }) => {
+  const { screen, phone } = await pair(browser);
+  await pastePicture(screen, "red");
+  await screen.getByRole("textbox", { name: "Picture name" }).fill("Tiger");
+  await pastePicture(screen, "blue");
+  await expect(tile(phone, "Tiger")).toBeVisible();
+  await screen.getByRole("textbox", { name: "Picture name" }).fill("Lion");
+  await screen.keyboard.press("Enter");
+  await expect(tile(phone, "Lion")).toBeVisible();
+  await expect(phone.locator("[data-item]")).toHaveCount(2);
+
+  await phone.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await phone.evaluate(async () => {
+    const canvas = new OffscreenCanvas(300, 300);
+    canvas.getContext("2d")!.fillRect(0, 0, 300, 300);
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": await canvas.convertToBlob() }),
+    ]);
+  });
+  await phone.getByRole("button", { name: "Add", exact: true }).click();
+  await phone.getByRole("button", { name: "Paste" }).click();
+  await phone.getByRole("textbox", { name: "Picture name" }).fill("Fox");
+  await phone.getByRole("button", { name: "Save" }).click();
+  await screen.getByRole("button", { name: "Edit deck" }).click();
+  await expect(tile(screen, "Fox")).toBeVisible();
+  await pastePicture(screen, "green");
+  await screen.getByRole("button", { name: "Save" }).click();
+  await expect(tile(phone, "Picture 4")).toBeVisible();
+  await expect(phone.locator("[data-item]")).toHaveCount(4);
 });
 
 test("the command menu runs the show from a computer", async ({ browser }) => {
@@ -206,6 +340,70 @@ test("content added on the screen reaches the phone and back", async ({
   await addWords(editor, "Parrot");
   await expect(tile(phone, "Parrot")).toBeVisible();
 });
+
+test("a backup brings a deck back in another room", async ({ browser }) => {
+  const { phone } = await pair(browser);
+  await addWords(phone, "# Pets\nZebra\nAnt");
+  await pastePicture(phone, "tomato");
+  await phone
+    .getByRole("textbox", { name: "Picture name" })
+    .fill("AC/DC: live?");
+  await phone.getByRole("button", { name: "Save" }).click();
+  await expect(phone.locator("[data-item]")).toHaveCount(3);
+
+  const download = phone.waitForEvent("download");
+  await phone.getByRole("button", { name: "My deck" }).click();
+  await phone.getByRole("menuitem", { name: "Back up this deck" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(
+    /^My deck backup \d{4}-\d\d-\d\d\.zip$/,
+  );
+
+  const other = await pair(browser);
+  await addWords(other.phone, "Keep me");
+  const chooser = other.phone.waitForEvent("filechooser");
+  await other.phone.getByRole("button", { name: "My deck" }).click();
+  await other.phone.getByRole("menuitem", { name: "Restore a backup" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: file.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(await file.path()),
+  });
+  await expect(other.phone.locator("[data-item]")).toHaveCount(3);
+  await expect(
+    other.phone.getByRole("button", { name: "My deck (restored)" }),
+  ).toBeVisible();
+  await expect(other.phone.getByRole("button", { name: "Pets" })).toBeVisible();
+  await tile(other.phone, "AC/DC: live?").click();
+  await expect(
+    other.screen.getByTestId("stage").locator("img").last(),
+  ).toBeVisible();
+  await expect(other.screen.locator("body")).not.toContainText("AC/DC");
+
+  await other.phone.getByRole("button", { name: "My deck (restored)" }).click();
+  await other.phone.getByRole("menuitem", { name: /^My deck 1$/ }).click();
+  await expect(tile(other.phone, "Keep me")).toBeVisible();
+});
+
+async function pastePicture(page: Page, color: string): Promise<void> {
+  await page.evaluate(async (fill) => {
+    const canvas = new OffscreenCanvas(400, 300);
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = fill;
+    context.fillRect(0, 0, 400, 300);
+    const data = new DataTransfer();
+    const blob = await canvas.convertToBlob({ type: "image/png" });
+    data.items.add(new File([blob], "image.png", { type: "image/png" }));
+    (document.activeElement ?? document.body).dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
+    );
+  }, color);
+  await expect(page.getByRole("textbox", { name: "Picture name" })).toHaveValue(
+    "",
+  );
+}
 
 async function pair(browser: Browser) {
   const screenContext = await browser.newContext({

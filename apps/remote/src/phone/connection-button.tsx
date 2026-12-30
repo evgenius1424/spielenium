@@ -3,22 +3,24 @@ import { useState } from "react";
 import { cn } from "@repo/ui/lib/utils";
 
 import type { Engine } from "../core/engine";
-import { remoteUrl } from "../core/session";
+import { remoteUrl, screenUrl } from "../core/session";
 import type { Status } from "../core/types";
 import { QrCode } from "../lib/qr-code";
 import { CodeForm } from "./code-form";
-import { copyLink } from "../shared/copy-link";
+import type { Displays } from "./displays";
+import { copyLink, SCREEN_COPIED } from "../shared/copy-link";
 import { Sheet } from "../shared/sheet";
 
 export function ConnectionButton({
   engine,
+  display,
   devices,
 }: {
   engine: Engine;
+  display: Displays | undefined;
   devices: Status[];
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const display = devices.find((device) => device.role === "display");
   const remotes = devices.filter((device) => device.role === "remote").length;
 
   return (
@@ -40,10 +42,16 @@ export function ConnectionButton({
       <Sheet
         open={isOpen}
         onOpenChange={setIsOpen}
-        title={display ? "Screen connected" : "Looking for the screen"}
+        title={
+          !display
+            ? "Looking for the screen"
+            : display.count > 1
+              ? `${display.count} screens connected`
+              : "Screen connected"
+        }
         description={
           display
-            ? `${display.have} of ${display.total} files are on the screen${remotes > 0 ? `, and ${remotes} more phone${remotes > 1 ? "s" : ""} joined` : ""}.`
+            ? `${display.have} of ${display.total} files are on ${display.count > 1 ? "every screen" : "the screen"}${remotes > 0 ? `, and ${remotes} more phone${remotes > 1 ? "s" : ""} joined` : ""}.`
             : "Keep the screen's page open and check that both devices are online. It reconnects by itself."
         }
       >
@@ -68,6 +76,30 @@ export function ConnectionButton({
             </button>
           </div>
         </div>
+        <div className="mt-6">
+          <p className="font-medium">Move to another screen</p>
+          <p className="mt-1 text-sm leading-snug text-muted-foreground">
+            Open {location.host}/screen/{engine.code} there. Once the files have
+            arrived, the old screen can be closed.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                void copyLink(screenUrl(engine.code), SCREEN_COPIED)
+              }
+              className="h-11 rounded-full bg-accent px-4 text-[15px] font-medium"
+            >
+              Copy screen link
+            </button>
+            <a
+              href={screenUrl(engine.code)}
+              className="flex h-11 items-center rounded-full bg-accent px-4 text-[15px] font-medium"
+            >
+              Use this device
+            </a>
+          </div>
+        </div>
         <p className="mt-6 mb-2 font-medium">Control a different screen</p>
         <CodeForm />
       </Sheet>
@@ -75,9 +107,9 @@ export function ConnectionButton({
   );
 }
 
-function summarize(display: Status | undefined): string {
+function summarize(display: Displays | undefined): string {
   if (!display) return "Connecting";
   if (display.have < display.total)
     return `Syncing ${display.have}/${display.total}`;
-  return "Connected";
+  return display.count > 1 ? `${display.count} screens` : "Connected";
 }

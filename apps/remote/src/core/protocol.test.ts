@@ -70,7 +70,7 @@ it("separates tab writers and joins played marks", async () => {
   await settle();
   expect(a.getSnapshot().room).toEqual(b.getSnapshot().room);
   expect(a.getSnapshot().room.played).toEqual(["a", "b"]);
-  a.removeItem("c");
+  a.removeItems(["c"]);
   b.show("c");
   await settle();
   expect(a.getSnapshot().room.live).toBeNull();

@@ -152,7 +152,7 @@ describe("Engine", () => {
     const screen = await open(hub, "display");
     await addPictures(phone, 4);
     hub.disconnect("remote");
-    phone.removeItem(itemId(phone, 0));
+    phone.removeItems([itemId(phone, 0)]);
     phone.renameItem(itemId(phone, 0), "renamed");
     phone.renameDeck(phone.getSnapshot().deck!.id, "Party");
     for (let round = 1; round < 6; round += 1) await addPictures(screen, round);
@@ -165,6 +165,42 @@ describe("Engine", () => {
       expect(deck.name).toBe("Party");
       expect(labels).toHaveLength(8);
       expect(labels).toContain("renamed");
+    }
+  });
+
+  it("opens a room as a screen from what the same browser held as a remote", async () => {
+    const hub = new Hub();
+    const store = memoryStore();
+    const phone = await open(hub, "remote", store);
+    await addPictures(phone, 3);
+    phone.show(itemId(phone, 1));
+    await settle();
+    phone.stop();
+
+    const screen = await open(new Hub(), "display", store);
+    expect(liveLabel(screen)).toBe("picture 1");
+    expect(screen.getSnapshot()).toMatchObject({ have: 3, total: 3 });
+  });
+
+  it("brings removed items back in place on every device", async () => {
+    const hub = new Hub();
+    const phone = await open(hub, "remote");
+    const screen = await open(hub, "display");
+    await addPictures(phone, 5);
+    phone.show(itemId(phone, 1));
+    const removal = phone.removeItems([itemId(phone, 1), itemId(phone, 3)])!;
+    await settle();
+    expect(screen.getSnapshot().deck!.items).toHaveLength(3);
+    expect(screen.getSnapshot().room.live).toBeNull();
+
+    phone.undoRemoval(removal);
+    await settle();
+    for (const engine of [phone, screen]) {
+      const { deck, room } = engine.getSnapshot();
+      expect(deck!.items.map((item) => item.label)).toEqual(
+        [0, 1, 2, 3, 4].map((index) => `picture ${index}`),
+      );
+      expect(room.played).toContain(deck!.items[1]!.id);
     }
   });
 

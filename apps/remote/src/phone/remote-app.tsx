@@ -1,9 +1,14 @@
 import {
+  Archive,
+  ArchiveRestore,
+  ClipboardPaste,
   Eye,
   EyeOff,
   Keyboard as KeyboardIcon,
   Layers,
   Link,
+  MonitorPlay,
+  MonitorUp,
   Pencil,
   Plus,
   RotateCcw,
@@ -13,37 +18,42 @@ import {
   SkipForward,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@repo/ui/components/button";
 import { Toaster } from "@repo/ui/components/sonner";
 
-import type { Engine } from "../core/engine";
+import type { Engine, Removal } from "../core/engine";
 import { readDrop } from "../core/drop";
-import { openSession, remoteUrl } from "../core/session";
+import { openSession, remoteUrl, screenUrl } from "../core/session";
 import { isDesktop, isTouch } from "../lib/device";
 import { useSnapshot } from "../lib/use-engine";
 import { useWakeLock } from "../lib/use-wake-lock";
 import { AddSheet } from "../shared/add-sheet";
+import { pickBackup, saveBackup } from "../shared/backup";
 import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
-import { copyLink } from "../shared/copy-link";
+import { copyLink, SCREEN_COPIED } from "../shared/copy-link";
+import { usePaste } from "../shared/use-paste";
 import { useAddContent } from "../shared/use-add-content";
 import { ConnectionButton } from "./connection-button";
 import { DeckMenu } from "./deck-menu";
+import { combineDisplays } from "./displays";
 import { DeckSheet, type DeckTask } from "./deck-sheet";
 import { FilterChips } from "./filter-chips";
-import { ItemGrid } from "./item-grid";
+import { gridColumns, ItemGrid } from "./item-grid";
 import { ItemSheet } from "./item-sheet";
 import { filterItems, groupsOf, type Sort } from "./filter";
 import { keyboardsFor } from "./keyboard";
 import { LiveBar } from "./live-bar";
 import { TypePad } from "./type-pad";
+import { neighbour, useSelection } from "./use-selection";
 import { useTyping } from "./use-typing";
 
 const SORT_KEY = "spielenium:sort";
 const PAD_KEY = "spielenium:type-pad";
 const PAD_MIN_ITEMS = 9;
+const UNDO_TOAST = "undo";
 
 let session: Engine | null = null;
 
@@ -52,8 +62,14 @@ export default function RemoteApp({ code }: { code: string }) {
   return <Remote engine={session} />;
 }
 
-function Remote({ engine }: { engine: Engine }) {
-  const { deck, decks, room, devices, ready } = useSnapshot(engine);
+export function Remote({
+  engine,
+  onExit,
+}: {
+  engine: Engine;
+  onExit?: () => void;
+}) {
+  const { deck, decks, room, devices, self, ready } = useSnapshot(engine);
   const [query, setQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [group, setGroup] = useState<string | null>(null);
@@ -69,6 +85,10 @@ function Remote({ engine }: { engine: Engine }) {
     () => localStorage.getItem(PAD_KEY) !== "off",
   );
   const { addFiles, addWords } = useAddContent(engine);
+  const { paste, nameSheet } = usePaste(engine, true, () => {
+    setIsAdding(false);
+    setOpenItemId(null);
+  });
 
   const items = useMemo(() => deck?.items ?? [], [deck]);
   const played = useMemo(() => new Set(room.played), [room.played]);
@@ -94,7 +114,12 @@ function Remote({ engine }: { engine: Engine }) {
   const canPad = keyboards.length > 0 && items.length >= PAD_MIN_ITEMS;
   const hasPad = canPad && wantsPad;
   const order = useMemo(() => visible.map((item) => item.id), [visible]);
-  const display = devices.find((device) => device.role === "display");
+  const selection = useSelection(order, room.live);
+  const removals = useRef<Removal[]>([]);
+  const display = combineDisplays(
+    engine.role === "display" ? [self, ...devices] : devices,
+    room.live,
+  );
   const openItem = items.find((item) => item.id === openItemId) ?? null;
 
   useWakeLock();
@@ -104,16 +129,66 @@ function Remote({ engine }: { engine: Engine }) {
     engine.show(id);
     navigator.vibrate?.(12);
     setQuery("");
+    onExit?.();
   };
 
-  const type = (key: string) =>
+  const type = (key: string) => {
+    selection.clear();
     setQuery((current) => {
       const next = current + key.toLowerCase();
       return search(next).length > 0 ? next : current;
     });
-  const erase = () => setQuery((current) => current.slice(0, -1));
+  };
+  const erase = () => {
+    selection.clear();
+    setQuery((current) => current.slice(0, -1));
+  };
   const clear = () => setQuery("");
   const showBest = () => best && show(best.id);
+
+  const undo = () => {
+    const removal = removals.current.pop();
+    if (!removal) return;
+    engine.undoRemoval(removal);
+    toast.success("Brought back.", { id: UNDO_TOAST });
+  };
+
+  const remove = (ids: string[]) => {
+    const removal = engine.removeItems(ids);
+    if (!removal) return;
+    removals.current.push(removal);
+    const next = neighbour(order, ids);
+    if (isDesktop && next) selection.select(next, "single");
+    else selection.clear();
+    toast(`Removed ${removal.entries.length}.`, {
+      id: UNDO_TOAST,
+      action: { label: "Undo", onClick: undo },
+    });
+  };
+
+  const removeOpen = (id: string) => {
+    setOpenItemId(neighbour(order, [id]));
+    remove([id]);
+  };
+
+  const stepOpen = (direction: 1 | -1) => {
+    const next = order[order.indexOf(openItemId ?? "") + direction];
+    if (!next) return;
+    setOpenItemId(next);
+    if (isDesktop) selection.select(next, "single");
+  };
+
+  const submit = () => {
+    if (!selection.cursor) showBest();
+    else if (onExit) setOpenItemId(selection.cursor);
+    else show(selection.cursor);
+  };
+
+  const escape = () => {
+    if (query) clear();
+    else if (selection.ids.length > 0) selection.clear();
+    else onExit?.();
+  };
 
   const togglePad = () => {
     clear();
@@ -123,10 +198,17 @@ function Remote({ engine }: { engine: Engine }) {
 
   useTyping({
     query,
+    hasSelection: selection.ids.length > 0,
     onType: type,
     onErase: erase,
-    onClear: clear,
-    onSubmit: showBest,
+    onEscape: escape,
+    onSubmit: submit,
+    onPreview: () => setOpenItemId(selection.cursor),
+    onMove: (move, isExtending) =>
+      selection.move(move, gridColumns(), isExtending),
+    onSelectAll: selection.selectAll,
+    onRemove: () => remove(selection.ids),
+    onUndo: undo,
   });
 
   const changeSort = (next: Sort) => {
@@ -136,6 +218,7 @@ function Remote({ engine }: { engine: Engine }) {
 
   const actions: Action[] = [
     { label: "Add content", icon: Plus, run: () => setIsAdding(true) },
+    { label: "Paste picture or words", icon: ClipboardPaste, run: paste },
     ...(items.length > 0
       ? [
           {
@@ -180,13 +263,44 @@ function Remote({ engine }: { engine: Engine }) {
             icon: Pencil,
             run: () => setDeckTask("rename"),
           },
+          {
+            label: "Back up this deck",
+            icon: Archive,
+            run: () => void saveBackup(engine, "deck"),
+          },
         ]
       : []),
+    ...(decks.length > 1
+      ? [
+          {
+            label: "Back up all decks",
+            icon: Archive,
+            run: () => void saveBackup(engine, "all"),
+          },
+        ]
+      : []),
+    {
+      label: "Restore a backup",
+      icon: ArchiveRestore,
+      run: () => pickBackup(addFiles),
+    },
     {
       label: "Copy link",
       icon: Link,
       run: () => void copyLink(remoteUrl(engine.code)),
     },
+    {
+      label: "Copy link for another screen",
+      icon: MonitorUp,
+      run: () => void copyLink(screenUrl(engine.code), SCREEN_COPIED),
+    },
+    onExit
+      ? { label: "Back to the screen", icon: MonitorPlay, run: onExit }
+      : {
+          label: "Use this device as the screen",
+          icon: MonitorPlay,
+          run: () => location.assign(screenUrl(engine.code)),
+        },
   ];
 
   if (!ready) return null;
@@ -194,9 +308,13 @@ function Remote({ engine }: { engine: Engine }) {
   return (
     <main
       className="flex h-dvh flex-col overflow-hidden select-none"
-      onDragOver={(event) => event.preventDefault()}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onDrop={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         void readDrop(event.dataTransfer).then(addFiles);
       }}
     >
@@ -208,12 +326,28 @@ function Remote({ engine }: { engine: Engine }) {
           sort={sort}
           onSortChange={changeSort}
           onTask={setDeckTask}
+          onBackup={(scope) => void saveBackup(engine, scope)}
+          onRestore={() => pickBackup(addFiles)}
         />
         <div className="ml-auto flex items-center gap-1">
-          <ConnectionButton engine={engine} devices={devices} />
+          {!onExit && (
+            <ConnectionButton
+              engine={engine}
+              display={display}
+              devices={devices}
+            />
+          )}
           <IconButton label="Add" onClick={() => setIsAdding(true)}>
             <Plus />
           </IconButton>
+          {onExit && (
+            <Button
+              onClick={onExit}
+              className="ml-1 h-11 rounded-full px-5 text-[15px]"
+            >
+              Done
+            </Button>
+          )}
         </div>
       </header>
 
@@ -228,6 +362,12 @@ function Remote({ engine }: { engine: Engine }) {
                 setQuery("");
                 setIsSearching(false);
               }}
+            />
+          ) : selection.ids.length > 1 ? (
+            <SelectionPill
+              count={selection.ids.length}
+              onRemove={() => remove(selection.ids)}
+              onClear={selection.clear}
             />
           ) : query ? (
             <QueryPill query={query} count={visible.length} onClear={clear} />
@@ -281,7 +421,10 @@ function Remote({ engine }: { engine: Engine }) {
           played={played}
           hasRail={sort === "label" && !query && !hasPad}
           query={query}
-          onShow={show}
+          selected={selection.ids}
+          cursor={selection.cursor}
+          onSelect={selection.select}
+          onShow={onExit ? setOpenItemId : show}
           onOpen={setOpenItemId}
         />
       )}
@@ -293,6 +436,7 @@ function Remote({ engine }: { engine: Engine }) {
           room={room}
           display={display}
           order={order}
+          isEditor={onExit !== undefined}
           best={best}
           onShowBest={showBest}
         >
@@ -319,7 +463,9 @@ function Remote({ engine }: { engine: Engine }) {
           setIsAdding(false);
           void addWords(text);
         }}
+        onPaste={paste}
       />
+      {nameSheet}
       <DeckSheet
         engine={engine}
         deck={deck}
@@ -339,11 +485,16 @@ function Remote({ engine }: { engine: Engine }) {
       <ItemSheet
         engine={engine}
         item={openItem}
+        description={
+          onExit ? "Changes reach every device." : "Only you can see this."
+        }
         isPlayed={openItem !== null && played.has(openItem.id)}
         onShow={show}
+        onStep={stepOpen}
+        onRemove={removeOpen}
         onClose={() => setOpenItemId(null)}
       />
-      <Toaster theme="dark" position="top-center" />
+      {!onExit && <Toaster theme="dark" position="top-center" />}
     </main>
   );
 }
@@ -360,6 +511,37 @@ function IconButton({
       className="size-11 rounded-full [&_svg]:size-5"
       {...props}
     />
+  );
+}
+
+function SelectionPill({
+  count,
+  onRemove,
+  onClear,
+}: {
+  count: number;
+  onRemove: () => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex h-11 flex-1 items-center gap-3 rounded-full bg-secondary pr-1 pl-5 font-medium">
+      {count} selected
+      <Button
+        variant="destructive"
+        onClick={onRemove}
+        className="ml-auto h-9 rounded-full px-4"
+      >
+        Remove
+      </Button>
+      <button
+        type="button"
+        aria-label="Clear selection"
+        onClick={onClear}
+        className="grid size-9 place-items-center rounded-full"
+      >
+        <X className="size-5" />
+      </button>
+    </div>
   );
 }
 

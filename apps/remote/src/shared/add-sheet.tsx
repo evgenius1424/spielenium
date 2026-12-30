@@ -1,4 +1,4 @@
-import { FolderArchive, Images } from "lucide-react";
+import { ClipboardPaste, FolderArchive, Images } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "@repo/ui/components/button";
@@ -6,6 +6,8 @@ import { Textarea } from "@repo/ui/components/textarea";
 
 import { Sheet } from "./sheet";
 
+const TILE_CLASS =
+  "flex h-28 flex-col justify-between rounded-2xl bg-secondary p-3.5 text-left text-[15px] leading-tight font-medium active:bg-accent [&_svg]:size-6";
 const FILE_TYPES = ".zip,.json,.txt,.csv,image/*,video/*";
 
 export function AddSheet({
@@ -13,12 +15,14 @@ export function AddSheet({
   onOpenChange,
   onFiles,
   onWords,
+  onPaste,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onFiles: (files: File[]) => void;
   onWords: (text: string) => void;
+  onPaste: () => void;
   children?: React.ReactNode;
 }) {
   const [words, setWords] = useState("");
@@ -28,11 +32,11 @@ export function AddSheet({
       open={open}
       onOpenChange={onOpenChange}
       title="Add content"
-      description="Folders inside a ZIP become categories."
+      description="Folders inside a ZIP become categories. A backup opens as its own deck."
     >
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-3">
         <FileButton
-          label="Photos and videos"
+          label="Photos, videos"
           accept="image/*,video/*"
           onFiles={onFiles}
         >
@@ -41,6 +45,10 @@ export function AddSheet({
         <FileButton label="ZIP or files" accept={FILE_TYPES} onFiles={onFiles}>
           <FolderArchive />
         </FileButton>
+        <button type="button" onClick={onPaste} className={TILE_CLASS}>
+          <ClipboardPaste />
+          Paste
+        </button>
       </div>
       <Textarea
         value={words}
@@ -84,7 +92,7 @@ function FileButton({
       <button
         type="button"
         onClick={() => ref.current?.click()}
-        className="flex h-28 flex-col justify-between rounded-2xl bg-secondary p-4 text-left text-base font-medium active:bg-accent [&_svg]:size-6"
+        className={TILE_CLASS}
       >
         {children}
         {label}

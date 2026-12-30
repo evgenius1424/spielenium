@@ -69,7 +69,11 @@ export function CommandMenu({
       if (event.key.toLowerCase() !== "k") return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       event.preventDefault();
-      if (!open && document.querySelector("[role=dialog]")) return;
+      if (
+        !open &&
+        document.querySelector("[role=dialog]:not([data-state=closed])")
+      )
+        return;
       setQuery("");
       onOpenChange(!open);
     };
@@ -97,6 +101,7 @@ export function CommandMenu({
           className="bg-transparent **:data-[slot=command-input-wrapper]:h-16 **:data-[slot=command-input-wrapper]:gap-3 **:data-[slot=command-input-wrapper]:px-5"
         >
           <CommandInput
+            autoFocus
             value={query}
             onValueChange={setQuery}
             placeholder={placeholder}
