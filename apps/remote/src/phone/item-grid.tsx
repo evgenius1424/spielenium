@@ -19,6 +19,7 @@ export function ItemGrid({
   delivered,
   played,
   hasRail,
+  query,
   onShow,
   onOpen,
 }: {
@@ -28,6 +29,7 @@ export function ItemGrid({
   delivered: boolean;
   played: Set<string>;
   hasRail: boolean;
+  query: string;
   onShow: (id: string) => void;
   onOpen: (id: string) => void;
 }) {
@@ -37,8 +39,9 @@ export function ItemGrid({
   const isTextOnly = items.every((item) => item.kind === "text");
 
   useEffect(() => {
-    if (live) scrollTo(scrollRef.current, live, "nearest");
-  }, [live]);
+    if (query) scrollRef.current?.scrollTo({ top: 0 });
+    else if (live) scrollTo(scrollRef.current, live, "nearest");
+  }, [live, query]);
 
   return (
     <div className="relative min-h-0 flex-1">

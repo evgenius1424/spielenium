@@ -21,6 +21,7 @@ import { cn } from "@repo/ui/lib/utils";
 
 import type { Engine, Snapshot } from "../core/engine";
 import type { Deck } from "../core/types";
+import type { DeckTask } from "./deck-sheet";
 import type { Sort } from "./filter";
 
 const ITEM_CLASS = "min-h-11 gap-3 rounded-lg px-3 text-base";
@@ -31,34 +32,15 @@ export function DeckMenu({
   decks,
   sort,
   onSortChange,
-  onAdd,
+  onTask,
 }: {
   engine: Engine;
   deck: Deck | null;
   decks: Snapshot["decks"];
   sort: Sort;
   onSortChange: (sort: Sort) => void;
-  onAdd: () => void;
+  onTask: (task: DeckTask) => void;
 }) {
-  const create = () => {
-    const name = window.prompt("Name the new deck", "Game night");
-    if (!name?.trim()) return;
-    engine.createDeck(name.trim());
-    onAdd();
-  };
-
-  const rename = () => {
-    const name = deck && window.prompt("Rename deck", deck.name);
-    if (deck && name) engine.renameDeck(deck.id, name);
-  };
-
-  const remove = () => {
-    if (!deck) return;
-    if (window.confirm(`Delete "${deck.name}" from this device?`)) {
-      void engine.deleteDeck(deck.id);
-    }
-  };
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex h-11 min-w-0 items-center gap-1.5 rounded-full px-2 text-xl font-semibold tracking-tight outline-none">
@@ -79,7 +61,10 @@ export function DeckMenu({
             </span>
           </DropdownMenuItem>
         ))}
-        <DropdownMenuItem className={ITEM_CLASS} onSelect={create}>
+        <DropdownMenuItem
+          className={ITEM_CLASS}
+          onSelect={() => onTask("create")}
+        >
           <Plus className="size-5" /> New deck
         </DropdownMenuItem>
         {deck && (
@@ -91,13 +76,16 @@ export function DeckMenu({
             >
               <RotateCcw className="size-5" /> Mark all as not shown
             </DropdownMenuItem>
-            <DropdownMenuItem className={ITEM_CLASS} onSelect={rename}>
+            <DropdownMenuItem
+              className={ITEM_CLASS}
+              onSelect={() => onTask("rename")}
+            >
               <Pencil className="size-5" /> Rename deck
             </DropdownMenuItem>
             <DropdownMenuItem
               className={ITEM_CLASS}
               variant="destructive"
-              onSelect={remove}
+              onSelect={() => onTask("delete")}
             >
               <Trash2 className="size-5" /> Delete deck
             </DropdownMenuItem>

@@ -23,6 +23,16 @@ Every device can edit at the same time, also while offline. Additions, removals 
 
 Phones skip originals over 50 MB and keep only the preview.
 
+## Finding an item fast
+
+- With nine or more items, the phone keeps its own keyboard open. Two letters are usually enough, bright keys lead to a match, and keys without any match are ignored.
+- Tap a result or **Show …** to put it on the screen. The search clears itself, ready for the next name.
+- On a computer, open the remote link and just type. `Enter` shows the first match and `Esc` clears.
+
+## Command menu
+
+`⌘K` or `Ctrl K` opens it on a computer. On the remote it finds items and runs commands. On the screen it only has commands, so names never appear in front of the players.
+
 ## Deck formats
 
 - Photos and videos

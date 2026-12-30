@@ -1,5 +1,19 @@
-import { Plus, Search, X } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import {
+  Eye,
+  EyeOff,
+  Keyboard as KeyboardIcon,
+  Layers,
+  Link,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@repo/ui/components/button";
@@ -7,20 +21,29 @@ import { Toaster } from "@repo/ui/components/sonner";
 
 import type { Engine } from "../core/engine";
 import { readDrop } from "../core/drop";
-import { openSession } from "../core/session";
+import { openSession, remoteUrl } from "../core/session";
+import { isDesktop, isTouch } from "../lib/device";
 import { useSnapshot } from "../lib/use-engine";
 import { useWakeLock } from "../lib/use-wake-lock";
 import { AddSheet } from "../shared/add-sheet";
+import { type Action, CommandMenu, MenuKeys } from "../shared/command-menu";
+import { copyLink } from "../shared/copy-link";
 import { useAddContent } from "../shared/use-add-content";
 import { ConnectionButton } from "./connection-button";
 import { DeckMenu } from "./deck-menu";
+import { DeckSheet, type DeckTask } from "./deck-sheet";
 import { FilterChips } from "./filter-chips";
 import { ItemGrid } from "./item-grid";
 import { ItemSheet } from "./item-sheet";
 import { filterItems, groupsOf, type Sort } from "./filter";
+import { keyboardsFor } from "./keyboard";
 import { LiveBar } from "./live-bar";
+import { TypePad } from "./type-pad";
+import { useTyping } from "./use-typing";
 
 const SORT_KEY = "spielenium:sort";
+const PAD_KEY = "spielenium:type-pad";
+const PAD_MIN_ITEMS = 9;
 
 let session: Engine | null = null;
 
@@ -39,24 +62,37 @@ function Remote({ engine }: { engine: Engine }) {
     () => (localStorage.getItem(SORT_KEY) as Sort | null) ?? "label",
   );
   const [isAdding, setIsAdding] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [deckTask, setDeckTask] = useState<DeckTask | null>(null);
   const [openItemId, setOpenItemId] = useState<string | null>(null);
-  const deferredQuery = useDeferredValue(query);
+  const [wantsPad, setWantsPad] = useState(
+    () => localStorage.getItem(PAD_KEY) !== "off",
+  );
   const { addFiles, addWords } = useAddContent(engine);
 
   const items = useMemo(() => deck?.items ?? [], [deck]);
   const played = useMemo(() => new Set(room.played), [room.played]);
   const groups = useMemo(() => groupsOf(items), [items]);
   const activeGroup = group && groups.includes(group) ? group : null;
-  const visible = useMemo(
-    () =>
+  const search = useCallback(
+    (text: string) =>
       filterItems(items, {
-        query: deferredQuery,
+        query: text,
         group: activeGroup,
         played: onlyFresh ? played : null,
         sort,
       }),
-    [items, deferredQuery, activeGroup, onlyFresh, played, sort],
+    [items, activeGroup, onlyFresh, played, sort],
   );
+  const pool = useMemo(() => search(""), [search]);
+  const visible = useMemo(() => search(query), [search, query]);
+  const best = query ? (visible[0] ?? null) : null;
+  const keyboards = useMemo(
+    () => (isTouch ? keyboardsFor(items, navigator.language) : []),
+    [items],
+  );
+  const canPad = keyboards.length > 0 && items.length >= PAD_MIN_ITEMS;
+  const hasPad = canPad && wantsPad;
   const order = useMemo(() => visible.map((item) => item.id), [visible]);
   const display = devices.find((device) => device.role === "display");
   const openItem = items.find((item) => item.id === openItemId) ?? null;
@@ -67,12 +103,91 @@ function Remote({ engine }: { engine: Engine }) {
   const show = (id: string) => {
     engine.show(id);
     navigator.vibrate?.(12);
+    setQuery("");
   };
+
+  const type = (key: string) =>
+    setQuery((current) => {
+      const next = current + key.toLowerCase();
+      return search(next).length > 0 ? next : current;
+    });
+  const erase = () => setQuery((current) => current.slice(0, -1));
+  const clear = () => setQuery("");
+  const showBest = () => best && show(best.id);
+
+  const togglePad = () => {
+    clear();
+    setWantsPad(!wantsPad);
+    localStorage.setItem(PAD_KEY, wantsPad ? "off" : "on");
+  };
+
+  useTyping({
+    query,
+    onType: type,
+    onErase: erase,
+    onClear: clear,
+    onSubmit: showBest,
+  });
 
   const changeSort = (next: Sort) => {
     setSort(next);
     localStorage.setItem(SORT_KEY, next);
   };
+
+  const actions: Action[] = [
+    { label: "Add content", icon: Plus, run: () => setIsAdding(true) },
+    ...(items.length > 0
+      ? [
+          {
+            label: room.blank ? "Show the screen again" : "Black screen",
+            icon: room.blank ? Eye : EyeOff,
+            run: () => engine.setBlank(!room.blank),
+          },
+          {
+            label: "Show a random one",
+            icon: Shuffle,
+            run: () => engine.random(order),
+          },
+          {
+            label: "Show next",
+            icon: SkipForward,
+            run: () => engine.step(1, order),
+          },
+          {
+            label: "Show previous",
+            icon: SkipBack,
+            run: () => engine.step(-1, order),
+          },
+          {
+            label: "Mark all as not shown",
+            icon: RotateCcw,
+            run: () => engine.resetPlayed(),
+          },
+        ]
+      : []),
+    ...decks
+      .filter(({ id }) => id !== deck?.id)
+      .map(({ id, name }) => ({
+        label: `Open deck ${name}`,
+        icon: Layers,
+        run: () => engine.present(id),
+      })),
+    { label: "New deck", icon: Layers, run: () => setDeckTask("create") },
+    ...(deck
+      ? [
+          {
+            label: "Rename deck",
+            icon: Pencil,
+            run: () => setDeckTask("rename"),
+          },
+        ]
+      : []),
+    {
+      label: "Copy link",
+      icon: Link,
+      run: () => void copyLink(remoteUrl(engine.code)),
+    },
+  ];
 
   if (!ready) return null;
 
@@ -92,7 +207,7 @@ function Remote({ engine }: { engine: Engine }) {
           decks={decks}
           sort={sort}
           onSortChange={changeSort}
-          onAdd={() => setIsAdding(true)}
+          onTask={setDeckTask}
         />
         <div className="ml-auto flex items-center gap-1">
           <ConnectionButton engine={engine} devices={devices} />
@@ -108,16 +223,39 @@ function Remote({ engine }: { engine: Engine }) {
             <SearchField
               value={query}
               onChange={setQuery}
+              onSubmit={showBest}
               onClose={() => {
                 setQuery("");
                 setIsSearching(false);
               }}
             />
+          ) : query ? (
+            <QueryPill query={query} count={visible.length} onClear={clear} />
           ) : (
             <>
-              <IconButton label="Search" onClick={() => setIsSearching(true)}>
-                <Search />
-              </IconButton>
+              {canPad ? (
+                <IconButton
+                  label="Keyboard"
+                  aria-pressed={wantsPad}
+                  onClick={togglePad}
+                >
+                  <KeyboardIcon />
+                </IconButton>
+              ) : isDesktop ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => setIsMenuOpen(true)}
+                  className="h-11 gap-3 rounded-full px-4 text-[15px]"
+                >
+                  <Search className="size-5" />
+                  Search
+                  <MenuKeys />
+                </Button>
+              ) : (
+                <IconButton label="Search" onClick={() => setIsSearching(true)}>
+                  <Search />
+                </IconButton>
+              )}
               <FilterChips
                 groups={groups}
                 group={activeGroup}
@@ -141,7 +279,8 @@ function Remote({ engine }: { engine: Engine }) {
           live={room.live}
           delivered={display?.showing === room.live}
           played={played}
-          hasRail={sort === "label" && !deferredQuery}
+          hasRail={sort === "label" && !query && !hasPad}
+          query={query}
           onShow={show}
           onOpen={setOpenItemId}
         />
@@ -154,7 +293,19 @@ function Remote({ engine }: { engine: Engine }) {
           room={room}
           display={display}
           order={order}
-        />
+          best={best}
+          onShowBest={showBest}
+        >
+          {hasPad && (
+            <TypePad
+              keyboards={keyboards}
+              items={pool}
+              query={query}
+              onType={type}
+              onErase={erase}
+            />
+          )}
+        </LiveBar>
       )}
 
       <AddSheet
@@ -168,6 +319,22 @@ function Remote({ engine }: { engine: Engine }) {
           setIsAdding(false);
           void addWords(text);
         }}
+      />
+      <DeckSheet
+        engine={engine}
+        deck={deck}
+        task={deckTask}
+        onClose={() => setDeckTask(null)}
+        onCreated={() => setIsAdding(true)}
+      />
+      <CommandMenu
+        engine={engine}
+        open={isMenuOpen}
+        onOpenChange={setIsMenuOpen}
+        placeholder="Search your deck or run a command"
+        actions={actions}
+        search={search}
+        onShow={show}
       />
       <ItemSheet
         engine={engine}
@@ -196,13 +363,47 @@ function IconButton({
   );
 }
 
+function QueryPill({
+  query,
+  count,
+  onClear,
+}: {
+  query: string;
+  count: number;
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex h-11 flex-1 items-center gap-3 rounded-full bg-secondary pr-1 pl-5">
+      <span
+        className="truncate text-xl font-semibold uppercase"
+        data-testid="query"
+      >
+        {query}
+      </span>
+      <span className="text-muted-foreground tabular-nums">
+        {count === 1 ? "1 match" : `${count} matches`}
+      </span>
+      <button
+        type="button"
+        aria-label="Clear"
+        onClick={onClear}
+        className="ml-auto grid size-9 place-items-center rounded-full"
+      >
+        <X className="size-5" />
+      </button>
+    </div>
+  );
+}
+
 function SearchField({
   value,
   onChange,
+  onSubmit,
   onClose,
 }: {
   value: string;
   onChange: (value: string) => void;
+  onSubmit: () => void;
   onClose: () => void;
 }) {
   return (
@@ -212,6 +413,8 @@ function SearchField({
         autoFocus
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => event.key === "Enter" && onSubmit()}
+        enterKeyHint="go"
         placeholder="A letter or two is enough"
         aria-label="Search"
         autoCorrect="off"
@@ -232,7 +435,7 @@ function SearchField({
 
 function EmptyDeck({ onAdd }: { onAdd: () => void }) {
   return (
-    <section className="flex flex-1 flex-col justify-end px-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <section className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-end px-6 lg:justify-center pb-[max(2rem,env(safe-area-inset-bottom))]">
       <h1 className="text-3xl leading-tight font-semibold tracking-tight text-balance">
         What goes on the screen?
       </h1>

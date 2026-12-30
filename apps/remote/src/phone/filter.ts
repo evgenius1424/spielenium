@@ -12,20 +12,44 @@ export type Filter = {
   sort: Sort;
 };
 
+type Folded = { label: string; group: string; starts: string[] };
+
+const foldedItems = new WeakMap<Item, Folded>();
+
 export function filterItems(items: Item[], filter: Filter): Item[] {
-  const terms = fold(filter.query).split(/\s+/).filter(Boolean);
-  const matching = items.filter(
+  const candidates = items.filter(
     (item) =>
       (!filter.group || item.group === filter.group) &&
-      !filter.played?.has(item.id) &&
-      terms.every((term) => matches(item, term)),
+      !filter.played?.has(item.id),
   );
-  if (filter.sort === "added" && terms.length === 0) return matching;
-  const first = terms[0];
-  return matching.sort(
-    (a, b) =>
-      (first ? rank(a, first) - rank(b, first) : 0) ||
-      compareLabels(a.label, b.label),
+  const query = fold(filter.query).trim();
+  if (!query) {
+    return filter.sort === "added" ? candidates : candidates.sort(byLabel);
+  }
+  const byStart = candidates.filter((item) => isWordStart(item, query));
+  if (byStart.length > 0) {
+    return byStart.sort(
+      (a, b) =>
+        Number(isLabelStart(b, query)) - Number(isLabelStart(a, query)) ||
+        byLabel(a, b),
+    );
+  }
+  const inLabel = candidates.filter((item) =>
+    foldItem(item).label.includes(query),
+  );
+  if (inLabel.length > 0) return inLabel.sort(byLabel);
+  return candidates
+    .filter((item) => foldItem(item).group.startsWith(query))
+    .sort(byLabel);
+}
+
+export function isWordStart(item: Item, query: string): boolean {
+  const { starts } = foldItem(item);
+  const terms = fold(query).split(/\s+/).filter(Boolean);
+  const joined = terms.join("");
+  return (
+    starts.some((start) => start.startsWith(joined)) ||
+    terms.every((term) => starts.some((start) => start.startsWith(term)))
   );
 }
 
@@ -39,19 +63,34 @@ export function letterOf(label: string): string {
   return /\p{L}/u.test(first) ? first : OTHER_LETTER;
 }
 
-function matches(item: Item, term: string): boolean {
-  return (
-    fold(item.label).includes(term) || fold(item.group ?? "").includes(term)
+export function fold(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replaceAll("ß", "ss");
+}
+
+function foldItem(item: Item): Folded {
+  const known = foldedItems.get(item);
+  if (known) return known;
+  const label = fold(item.label);
+  const words = label.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const folded = {
+    label,
+    group: fold(item.group ?? ""),
+    starts: words.map((_, index) => words.slice(index).join("")),
+  };
+  foldedItems.set(item, folded);
+  return folded;
+}
+
+function isLabelStart(item: Item, query: string): boolean {
+  return Boolean(
+    foldItem(item).starts[0]?.startsWith(query.replace(/\s+/g, "")),
   );
 }
 
-function rank(item: Item, term: string): number {
-  const label = fold(item.label);
-  if (label.startsWith(term)) return 0;
-  if (label.split(/\s+/).some((word) => word.startsWith(term))) return 1;
-  return 2;
-}
-
-function fold(value: string): string {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+function byLabel(a: Item, b: Item): number {
+  return compareLabels(a.label, b.label);
 }

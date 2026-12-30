@@ -9,6 +9,10 @@ import { zipSync } from "fflate";
 
 const PHONE = devices["iPhone 15"];
 const PICTURES = 100;
+const ANIMALS =
+  "Ant,Bear,Beaver,Camel,Cat,Dog,Eagle,Elephant,Fox,Giraffe,Lion,Octopus,Polar bear,Tiger,Toucan,Turtle,Zebra".split(
+    ",",
+  );
 
 test("a phone runs a 100 picture game on the screen", async ({ browser }) => {
   const { screen, phone } = await pair(browser);
@@ -89,13 +93,82 @@ test("long lists are quick to narrow down", async ({ browser }) => {
   );
   await addWords(phone, words.join("\n"));
 
+  await phone.getByRole("button", { name: "Keyboard" }).click();
   const rail = (await phone.getByTestId("letter-rail").boundingBox())!;
   await phone.mouse.click(rail.x + rail.width / 2, rail.y + rail.height - 4);
   await expect(tile(phone, "Zword 0")).toBeInViewport();
 
-  await phone.getByRole("button", { name: "Search" }).click();
-  await phone.getByRole("textbox", { name: "Search" }).fill("q");
+  await phone.getByRole("button", { name: "Keyboard" }).click();
+  await key(phone, "Q");
   await expect(phone.locator("[data-item]").first()).toHaveText("Qword 0");
+});
+
+test("a host finds names by typing and keeps going", async ({ browser }) => {
+  const { screen, phone } = await pair(browser);
+  await addWords(phone, ANIMALS.join("\n"));
+
+  for (const [letters, name] of [
+    ["TI", "Tiger"],
+    ["ELE", "Elephant"],
+    ["BEA", "Bear"],
+    ["POLARB", "Polar bear"],
+  ] as const) {
+    for (const letter of letters) await key(phone, letter);
+    await expect(phone.getByTestId("show-best")).toHaveText(`Show ${name}`);
+    await phone.getByTestId("show-best").click();
+    await expect(screen.getByTestId("stage")).toHaveText(name);
+    await expect(phone.getByTestId("query")).toBeHidden();
+  }
+
+  await key(phone, "T");
+  await key(phone, "Q");
+  await expect(phone.getByTestId("query")).toHaveText("t");
+  await phone.getByRole("button", { name: "Erase" }).click();
+  await expect(phone.getByTestId("query")).toBeHidden();
+
+  const laptop = await (await browser.newContext()).newPage();
+  await laptop.goto(new URL(phone.url()).pathname);
+  await expect(laptop.locator("[data-item]")).toHaveCount(ANIMALS.length);
+  await laptop.keyboard.type("ze");
+  await laptop.keyboard.press("Enter");
+  await expect(screen.getByTestId("stage")).toHaveText("Zebra");
+  await laptop.keyboard.type("lio");
+  await laptop.keyboard.press("Enter");
+  await expect(screen.getByTestId("stage")).toHaveText("Lion");
+});
+
+test("the command menu runs the show from a computer", async ({ browser }) => {
+  const { screen, phone } = await pair(browser);
+  await addWords(phone, ANIMALS.join("\n"));
+  const laptop = await (await browser.newContext()).newPage();
+  await laptop.goto(new URL(phone.url()).pathname);
+  await expect(laptop.locator("[data-item]")).toHaveCount(ANIMALS.length);
+
+  await laptop.keyboard.press("ControlOrMeta+k");
+  await laptop.keyboard.type("gir");
+  await laptop.keyboard.press("Enter");
+  await expect(screen.getByTestId("stage")).toHaveText("Giraffe");
+  await expect(laptop.getByRole("dialog")).toBeHidden();
+
+  await laptop.keyboard.press("ControlOrMeta+k");
+  await laptop.keyboard.type("black");
+  await laptop.keyboard.press("Enter");
+  await expect(screen.getByTestId("blank")).toHaveCSS("opacity", "1");
+
+  await laptop.keyboard.press("ControlOrMeta+k");
+  await laptop.keyboard.type("new deck");
+  await laptop.keyboard.press("Enter");
+  await laptop.getByRole("textbox", { name: "Deck name" }).fill("Cities");
+  await laptop.keyboard.press("Enter");
+  await expect(laptop.getByRole("dialog")).toContainText("Add content");
+  await expect(phone.getByRole("button", { name: "Cities" })).toBeVisible();
+
+  await screen.keyboard.press("ControlOrMeta+k");
+  await expect(screen.getByRole("dialog")).toBeVisible();
+  await expect(screen.locator("body")).not.toContainText("Tiger");
+  await screen.keyboard.type("add");
+  await screen.keyboard.press("Enter");
+  await expect(screen.getByRole("textbox", { name: "Words" })).toBeVisible();
 });
 
 test("content added on the screen reaches the phone and back", async ({
@@ -195,4 +268,11 @@ async function addWords(phone: Page, words: string): Promise<void> {
 
 function tile(phone: Page, label: string) {
   return phone.locator("[data-item]", { hasText: label });
+}
+
+async function key(phone: Page, letter: string): Promise<void> {
+  await phone
+    .getByTestId("type-pad")
+    .getByRole("button", { name: letter, exact: true })
+    .click();
 }
