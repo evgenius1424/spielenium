@@ -19,28 +19,18 @@ controller._
 
 ---
 
-## 🛠️ Tech Stack
+## 📦 Apps
 
-- [Turborepo](https://turbo.build/) for monorepo setup
-- TypeScript (frontend + backend)
-- React for UI
-- WebSockets / SSE for real-time game interactions
-
-_(more details to come as the project grows)_
-
----
+| App                   | What it is                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| `apps/remote`         | Any screen becomes a full screen display for pictures, videos and words, run from your phone. |
+| `apps/price-surprise` | Guess the price party game. Keeps its rooms in memory, so it needs a single running server.   |
 
 ## 🚀 Getting Started
 
 ```bash
-# Clone the repo
-git clone https://github.com/YOUR-USERNAME/spielenium.git
-
-cd spielenium
-
-# Install dependencies
 pnpm install
-
-# Run development server (example)
 pnpm dev
+pnpm lint && pnpm typecheck && pnpm test
+pnpm e2e
 ```

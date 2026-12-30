@@ -1,0 +1,47 @@
+import { WebSocket, WebSocketServer } from "ws";
+
+type NostrEvent = { kind: number; tags: string[][] };
+type Filter = { kinds?: number[]; [tag: `#${string}`]: string[] | undefined };
+
+const PORT = Number(process.env.RELAY_PORT ?? 7447);
+const subscriptions = new Map<WebSocket, Map<string, Filter[]>>();
+
+new WebSocketServer({ port: PORT, host: "127.0.0.1" }).on(
+  "connection",
+  (socket) => {
+    subscriptions.set(socket, new Map());
+    socket.on("close", () => subscriptions.delete(socket));
+    socket.on("message", (raw) => {
+      const [type, first, ...rest] = JSON.parse(raw.toString());
+      if (type === "REQ") {
+        subscriptions.get(socket)?.set(first, rest);
+        socket.send(JSON.stringify(["EOSE", first]));
+      }
+      if (type === "CLOSE") subscriptions.get(socket)?.delete(first);
+      if (type === "EVENT") publish(socket, first);
+    });
+  },
+);
+
+function publish(sender: WebSocket, event: NostrEvent & { id: string }): void {
+  sender.send(JSON.stringify(["OK", event.id, true, ""]));
+  for (const [socket, filters] of subscriptions) {
+    for (const [id, list] of filters) {
+      if (list.some((filter) => matches(event, filter))) {
+        socket.send(JSON.stringify(["EVENT", id, event]));
+      }
+    }
+  }
+}
+
+function matches(event: NostrEvent, filter: Filter): boolean {
+  if (filter.kinds && !filter.kinds.includes(event.kind)) return false;
+  return Object.entries(filter)
+    .filter(([key]) => key.startsWith("#"))
+    .every(([key, values]) =>
+      event.tags.some(
+        ([name, value]) =>
+          name === key.slice(1) && (values as string[]).includes(value ?? ""),
+      ),
+    );
+}
