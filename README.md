@@ -21,16 +21,16 @@ controller._
 
 ## 📦 Apps
 
-| App                   | What it is                                                                                    |
-| --------------------- | --------------------------------------------------------------------------------------------- |
-| `apps/remote`         | Any screen becomes a full screen display for pictures, videos and words, run from your phone. |
-| `apps/price-surprise` | Guess the price party game. Keeps its rooms in memory, so it needs a single running server.   |
+| App                   | What it is                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `apps/price-surprise` | Guess the price party game. Keeps its rooms in memory, so it needs a single running server. |
+
+The phone-controlled big screen is now its own project, [Tapshow](https://github.com/evgenius1424/tapshow).
 
 ## 🚀 Getting Started
 
 ```bash
 pnpm install
 pnpm dev
-pnpm lint && pnpm typecheck && pnpm test
-pnpm e2e
+pnpm lint && pnpm typecheck
 ```
