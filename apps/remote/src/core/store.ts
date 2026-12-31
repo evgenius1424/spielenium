@@ -64,8 +64,8 @@ export function createBrowserStore(): Store {
     loadDecks: async () => (await decks.entries()).map(([, value]) => value),
     saveDeck: (deck, usedAt, presented) =>
       decks.set(deck.id, { deck, usedAt, presented }),
-    deleteDeck: (id, deleted) =>
-      decks.set(id, { id, deleted: deleted ?? { n: 0, by: "" } }, true),
+    deleteDeck: (id, deletion) => decks.set(id, { id, ...deletion }, true),
+    forgetDeck: (id) => decks.delete([id]),
     loadRoom: (key) => rooms.get(key),
     saveRoom: (key, state) => rooms.set(key, state),
     blobKeys: async () => [...new Set([...(await blobs.keys()), ...borrowed])],

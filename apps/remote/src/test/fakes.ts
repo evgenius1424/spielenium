@@ -69,10 +69,8 @@ export function memoryStore(): Store {
       const next = { deck, usedAt, presented };
       decks.set(deck.id, old ? mergeStored(old, next) : next);
     },
-    deleteDeck: async (id, deleted) => {
-      if (deleted) decks.set(id, { id, deleted });
-      else decks.delete(id);
-    },
+    deleteDeck: async (id, deletion) => void decks.set(id, { id, ...deletion }),
+    forgetDeck: async (id) => void decks.delete(id),
     loadRoom: async (key) => rooms.get(key),
     saveRoom: async (key, state) => void rooms.set(key, state),
     blobKeys: async () => [...blobs.keys()],

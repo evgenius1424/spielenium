@@ -7,6 +7,7 @@ import { createId, hashBlob } from "./ids";
 import type {
   Clock,
   Deck,
+  Deletion,
   Item,
   Link,
   Message,
@@ -76,7 +77,7 @@ export class Engine {
   private readonly peers = new Map<string, LinkedPeer>();
   private readonly decks = new Map<string, StoredDeck>();
   private readonly generations = new Map<string, number>();
-  private readonly deleted = new Map<string, Clock>();
+  private readonly deleted = new Map<string, Deletion>();
   private readonly held = new Set<string>();
   private readonly inflight = new Map<string, { peer: string; at: number }>();
   private readonly blobWaiters = new Map<string, Set<() => void>>();
@@ -463,7 +464,7 @@ export class Engine {
     const previous = this.decks.get(deckId);
     if (!previous) return;
     this.generations.set(deckId, (this.generations.get(deckId) ?? 0) + 1);
-    const removed = this.room.clock;
+    const removed = { deleted: this.room.clock, room: this.code };
     this.deleted.set(deckId, removed);
     this.decks.delete(deckId);
     try {
@@ -558,7 +559,7 @@ export class Engine {
     const room = own && sibling ? mergeRooms(own, sibling) : (own ?? sibling);
     keys.forEach((key) => this.held.add(key));
     for (const entry of stored) {
-      if ("deleted" in entry) this.deleted.set(entry.id, entry.deleted);
+      if ("deleted" in entry) this.deleted.set(entry.id, entry);
       else
         this.decks.set(entry.deck.id, {
           ...entry,
@@ -592,11 +593,7 @@ export class Engine {
     for (const { deck } of stale) {
       if (this.stopped) return;
       this.decks.delete(deck.id);
-      try {
-        await this.store.deleteDeck(deck.id, this.room.clock);
-      } catch {
-        this.decks.set(deck.id, { deck, usedAt: 0 });
-      }
+      await this.store.forgetDeck(deck.id);
     }
   }
 
@@ -748,13 +745,15 @@ export class Engine {
     return true;
   }
 
-  private checkPresentation() {
+  private checkPresentation(isFromPeer = false) {
     const { deckId, presented } = this.room;
     if (!deckId) return;
-    const deleted = this.deleted.get(deckId);
-    if (!deleted) return;
-    if (presented && isNewer(presented, deleted)) {
+    const deletion = this.deleted.get(deckId);
+    if (!deletion) return;
+    const isElsewhere = isFromPeer && deletion.room !== this.code;
+    if (isElsewhere || (presented && isNewer(presented, deletion.deleted))) {
       this.deleted.delete(deckId);
+      void this.store.forgetDeck(deckId);
       return;
     }
     this.room = {
@@ -770,7 +769,7 @@ export class Engine {
     const merged = mergeRooms(this.room, incoming);
     if (digest(merged) === digest(this.room)) return false;
     this.room = merged;
-    this.checkPresentation();
+    this.checkPresentation(true);
     if (this.room.deckId && !this.currentDeck()) this.importTarget();
     void this.store.saveRoom(this.roomKey, this.room);
     this.broadcast({ t: "state", state: this.room });

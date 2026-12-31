@@ -80,7 +80,8 @@ export type Store = {
   close?: () => void;
   loadDecks: () => Promise<DeckRecord[]>;
   saveDeck: (deck: Deck, usedAt: number, presented?: Clock) => Promise<void>;
-  deleteDeck: (id: string, deleted?: Clock) => Promise<void>;
+  deleteDeck: (id: string, deletion: Deletion) => Promise<void>;
+  forgetDeck: (id: string) => Promise<void>;
   loadRoom: (key: string) => Promise<RoomState | undefined>;
   saveRoom: (key: string, state: RoomState) => Promise<void>;
   blobKeys: () => Promise<string[]>;
@@ -90,4 +91,5 @@ export type Store = {
 };
 
 export type StoredDeck = { deck: Deck; usedAt: number; presented?: Clock };
-export type DeckRecord = StoredDeck | { id: string; deleted: Clock };
+export type Deletion = { deleted: Clock; room: string };
+export type DeckRecord = StoredDeck | ({ id: string } & Deletion);
