@@ -1,7 +1,20 @@
 import { isNewer } from "./clock";
-import type { Clock, Deck, RoomState } from "./types";
+import type { Clock, Deck, RoomState, DeckRecord } from "./types";
 
 const NEVER: Clock = { n: 0, by: "" };
+
+export function canonicalDeck(deck: Deck): Deck {
+  const { id, name, named, owner, clock, removed, items } = deck;
+  return {
+    id,
+    name,
+    ...(named && { named }),
+    ...(owner && { owner }),
+    clock,
+    removed: removed ?? [],
+    items,
+  };
+}
 
 export function mergeDecks(a: Deck, b: Deck): Deck {
   const newer = winner(
@@ -33,7 +46,7 @@ export function mergeDecks(a: Deck, b: Deck): Deck {
         : item,
     );
   }
-  return {
+  return canonicalDeck({
     id: newer.id,
     name: named.name,
     ...(named.named && { named: named.named }),
@@ -43,7 +56,7 @@ export function mergeDecks(a: Deck, b: Deck): Deck {
     items: [...items.values()].sort(
       (x, y) => (x.position ?? 0) - (y.position ?? 0) || compare(x.id, y.id),
     ),
-  };
+  });
 }
 
 export function mergeRooms(a: RoomState, b: RoomState): RoomState {
@@ -91,4 +104,22 @@ function winner<T>(
 }
 function compare(a: string, b: string) {
   return a === b ? 0 : a < b ? -1 : 1;
+}
+
+export function mergeStored(a: DeckRecord, b: DeckRecord): DeckRecord {
+  if ("deleted" in a) {
+    if ("deleted" in b) return isNewer(b.deleted, a.deleted) ? b : a;
+    return b.presented && isNewer(b.presented, a.deleted) ? b : a;
+  }
+  if ("deleted" in b)
+    return a.presented && isNewer(a.presented, b.deleted)
+      ? { ...b, deleted: a.presented }
+      : b;
+  return {
+    deck: mergeDecks(a.deck, b.deck),
+    usedAt: Math.max(a.usedAt, b.usedAt),
+    presented: isNewer(a.presented ?? NEVER, b.presented ?? NEVER)
+      ? a.presented
+      : b.presented,
+  };
 }

@@ -36,7 +36,8 @@ const KEEP_ORIGINAL = new Set(["image/gif", "image/svg+xml"]);
 
 export type Batch = { items: Item[]; blobs: Map<string, Blob> };
 export type ImportTarget = {
-  add: (batch: Batch) => Promise<void>;
+  cancelled?: () => boolean;
+  add: (batch: Batch) => Promise<void | Item[]>;
   restore: (decks: RestoredDeck[]) => Promise<void>;
 };
 export type ImportResult = {
@@ -90,13 +91,20 @@ export async function importFiles(
   }
 
   await collect(loose);
-  if (direct.length > 0) await target.add({ items: direct, blobs: new Map() });
+  const items: Item[] = [];
+  const commit = async (batch: Batch) => {
+    const accepted = (await target.add(batch)) ?? batch.items;
+    items.push(...accepted);
+    failed += batch.items.length - accepted.length;
+  };
+  if (direct.length) await commit({ items: direct, blobs: new Map() });
 
   const ordered = stripSharedRoot(sources).sort((a, b) =>
     compareLabels(a.path, b.path),
   );
-  const items = [...direct];
+
   for (let index = 0; index < ordered.length; index += IMPORT_BATCH) {
+    if (target.cancelled?.()) break;
     onProgress(index, ordered.length);
     const batch: Batch = { items: [], blobs: new Map() };
     const results = await Promise.allSettled(
@@ -108,10 +116,10 @@ export async function importFiles(
       if (result.status === "fulfilled") batch.items.push(result.value);
       else failed += 1;
     }
-    if (batch.items.length > 0) await target.add(batch);
-    items.push(...batch.items);
+    if (batch.items.length) await commit(batch);
   }
   onProgress(ordered.length, ordered.length);
+  if (target.cancelled?.()) return { added: 0, restored, failed, items: [] };
   return { added: items.length, restored, failed, items };
 }
 

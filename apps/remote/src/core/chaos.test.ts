@@ -32,9 +32,24 @@ async function run(seed: number) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return Math.floor((state * n) / 4294967296);
   }
-  let epoch = 0;
+  let epoch = 0,
+    serial = 0,
+    traffic = 0;
+  const uuid = vi
+    .spyOn(crypto, "randomUUID")
+    .mockImplementation(
+      () =>
+        `${String(++serial).padStart(8, "0")}-0000-4000-8000-000000000000` as ReturnType<
+          typeof crypto.randomUUID
+        >,
+    );
+  const choose = vi
+    .spyOn(Math, "random")
+    .mockImplementation(() => pick(65536) / 65536);
+  vi.setSystemTime(1000000000);
+
   const handlers = new Map<number, LinkHandlers>();
-  const queue: { from: number; to: number; message: Message }[] = [];
+  const queue: { from: number; to: number; message: string }[] = [];
   const stores = [memoryStore(), memoryStore(), memoryStore()];
   const mesh = pick(2);
   let split = false,
@@ -68,10 +83,11 @@ async function run(seed: number) {
           ?.onBlob(
             String(from),
             key,
-            loss && pick(4) === 0 ? new Blob(["bad"]) : bytes,
+            loss && pick(4) === 0 ? new Blob(["bad"]) : bytes.slice(),
           );
       },
       send: (message, id) => {
+        if (message.t !== "digest") traffic++;
         for (const to of handlers.keys()) {
           if (
             !adjacent(from, to) ||
@@ -79,13 +95,15 @@ async function run(seed: number) {
             (loss && pick(4) === 0)
           )
             continue;
-          queue.push({ from, to, message });
-          if (loss && pick(4) === 0) queue.push({ from, to, message });
+          queue.push({ from, to, message: JSON.stringify(message) });
+          if (loss && pick(4) === 0)
+            queue.push({ from, to, message: JSON.stringify(message) });
         }
       },
     };
     return new Engine({
-      verify: async (key, bytes) => key === hash && bytes === blob,
+      verify: async (key, bytes) =>
+        key === hash && (await bytes.text()) === "x",
       writer: String(++epoch),
       links: [link],
       store: stores[from]!,
@@ -101,7 +119,9 @@ async function run(seed: number) {
       queue[i] = queue.at(-1)!;
       queue.pop();
       if (adjacent(from, to))
-        handlers.get(to)?.onMessage(String(from), message);
+        handlers
+          .get(to)
+          ?.onMessage(String(from), JSON.parse(message) as Message);
     }
   }
   const nodes = stores.map((_, i) => open(i));
@@ -148,7 +168,10 @@ async function run(seed: number) {
         break;
     }
     for (const e of nodes)
-      if ((await e.getBlob(hash)) !== blob || e.getSnapshot().have !== 1)
+      if (
+        (await (await e.getBlob(hash))?.text()) !== "x" ||
+        e.getSnapshot().have !== 1
+      )
         throw Error("missing or invalid bytes");
     const snapshots = nodes.map((e) => e.getSnapshot());
     const canonical = snapshots.map(({ room, deck }) =>
@@ -169,7 +192,120 @@ async function run(seed: number) {
       )
     )
       throw Error(JSON.stringify(canonical));
+    loss = true;
+    const actions = Array.from({ length: 20 }, (_, i) => i);
+    while (actions.length) {
+      const action = actions.splice(pick(actions.length), 1)[0];
+      const at = pick(nodes.length),
+        e = nodes[at]!;
+      const { deck, decks } = e.getSnapshot();
+      const item = deck?.items[pick(deck.items.length)];
+      const id = "extra" + actions.length;
+      switch (action) {
+        case 0:
+          e.createDeck(id);
+          break;
+        case 1:
+          if (decks.length) e.present(decks[pick(decks.length)]!.id);
+          break;
+        case 2:
+          if (deck) await e.deleteDeck(deck.id);
+          break;
+        case 3: {
+          const removal = e.removeItems([item?.id ?? "b"]);
+          drain(pick(6));
+          if (removal) e.undoRemoval(removal);
+          break;
+        }
+        case 4:
+          await e.restoreDecks([
+            { name: id, items: [word(id)], blobs: new Map() },
+          ]);
+          break;
+        case 5:
+          e.step(pick(2) ? 1 : -1);
+          break;
+        case 6:
+          e.random();
+          break;
+        case 7:
+          e.setBlank(!!pick(2));
+          break;
+        case 8:
+          e.setPaused(!!pick(2));
+          break;
+        case 9:
+          if (item) e.togglePlayed(item.id);
+          break;
+        case 10:
+          e.resetPlayed();
+          break;
+        case 11:
+          e.probe();
+          break;
+        case 12:
+          e.report({ showing: item?.id ?? null });
+          break;
+        case 13:
+          e.exportDecks(pick(2) ? "deck" : "all");
+          break;
+        case 14:
+          await e.addItems([word(id)], new Map(), e.importTarget());
+          break;
+        case 15:
+          if (item) e.show(item.id);
+          break;
+        case 16:
+          if (deck) e.renameDeck(deck.id, id);
+          break;
+        case 17:
+          if (item) e.renameItem(item.id, id);
+          break;
+        case 18:
+          e.stop();
+          nodes[at] = open(at);
+          await nodes[at]!.start();
+          break;
+        case 19:
+          e.onBlob(hash, () => {})();
+          await e.getBlob(hash);
+          break;
+      }
+      drain(pick(8));
+    }
+    loss = false;
+    for (let i = 0; i < 6; i++) {
+      vi.setSystemTime(Date.now() + 10000);
+      for (const e of nodes) e["tick"]();
+      drain(2000);
+      for (let j = 0; j < 12; j++) await Promise.resolve();
+    }
+    const final = nodes.map((e) => {
+      const { room, deck } = e.getSnapshot();
+      if (
+        (room.deckId ?? null) !== (deck?.id ?? null) ||
+        (room.live && !deck?.items.some((i) => i.id === room.live))
+      )
+        throw Error("dangling live");
+      return JSON.stringify([room, deck]);
+    });
+    if (new Set(final).size !== 1)
+      throw Error("split " + JSON.stringify(final));
+    traffic = 0;
+    let renders = 0;
+    for (const e of nodes) {
+      e.subscribe(() => renders++);
+      e["tick"]();
+    }
+    drain(2000);
+    if (queue.length || traffic || renders)
+      throw Error(
+        "not quiet " +
+          JSON.stringify({ traffic, renders, queued: queue.length }),
+      );
   } finally {
+    choose.mockRestore();
+    uuid.mockRestore();
     nodes.forEach((e) => e.stop());
   }
 }

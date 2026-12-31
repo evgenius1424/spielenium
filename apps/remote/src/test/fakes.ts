@@ -1,3 +1,4 @@
+import { mergeStored } from "../core/deck";
 import type { Engine } from "../core/engine";
 import type {
   Deck,
@@ -5,7 +6,7 @@ import type {
   LinkHandlers,
   RoomState,
   Store,
-  StoredDeck,
+  DeckRecord,
 } from "../core/types";
 
 export class Hub {
@@ -21,10 +22,10 @@ export class Hub {
       },
       send: (message, peerId) => {
         if (!this.online.has(id)) return;
-        const copy = structuredClone(message);
+        const wire = JSON.stringify(message);
         for (const [other, handlers] of this.online) {
           if (other === id || (peerId && other !== peerId)) continue;
-          queueMicrotask(() => handlers.onMessage(id, copy));
+          queueMicrotask(() => handlers.onMessage(id, JSON.parse(wire)));
         }
       },
       sendBlob: async (hash, blob, peerId) => {
@@ -58,14 +59,18 @@ export class Hub {
 }
 
 export function memoryStore(): Store {
-  const decks = new Map<string, StoredDeck>();
+  const decks = new Map<string, DeckRecord>();
   const rooms = new Map<string, RoomState>();
   const blobs = new Map<string, Blob>();
   return {
     loadDecks: async () => [...decks.values()],
-    saveDeck: async (deck: Deck, usedAt) =>
-      void decks.set(deck.id, { deck, usedAt }),
-    deleteDeck: async (id) => void decks.delete(id),
+    saveDeck: async (deck: Deck, usedAt, presented) => {
+      const old = decks.get(deck.id);
+      const next = { deck, usedAt, presented };
+      decks.set(deck.id, old ? mergeStored(old, next) : next);
+    },
+    deleteDeck: async (id, deletion) => void decks.set(id, { id, ...deletion }),
+    forgetDeck: async (id) => void decks.delete(id),
     loadRoom: async (key) => rooms.get(key),
     saveRoom: async (key, state) => void rooms.set(key, state),
     blobKeys: async () => [...blobs.keys()],

@@ -9,23 +9,22 @@ export function useAddContent(engine: Engine) {
   const addFiles = useCallback(
     async (files: File[]): Promise<Item[]> => {
       if (files.length === 0) return [];
-      let target = engine.getSnapshot().room.deckId;
+      const target = engine.captureImport();
       const id = toast.loading("Preparing your files…");
       const { added, restored, failed, items } = await importFiles(
         files,
         {
-          add: (batch) =>
-            engine.addItems(
-              batch.items,
-              batch.blobs,
-              (target ??= engine.importTarget()),
-            ),
+          ...target,
           restore: (decks) => engine.restoreDecks(decks),
         },
         (done, total) => {
           if (total > 0) toast.loading(`Adding ${done} of ${total}…`, { id });
         },
       );
+      if (target.cancelled() && !restored) {
+        toast.error("Import cancelled. The deck was deleted.", { id });
+        return [];
+      }
       const skipped = failed > 0 ? ` ${failed} couldn't be read.` : "";
       if (restored > 0)
         toast.success(`Restored ${restored} from the backup.${skipped}`, {
@@ -42,8 +41,12 @@ export function useAddContent(engine: Engine) {
     async (text: string) => {
       const words = parseList(text);
       if (words.length === 0) return;
-      await engine.addItems(words, new Map());
-      toast.success(`Added ${words.length}.`);
+      const accepted = await engine.addItems(words, new Map());
+      if (!accepted.length) {
+        toast.error("Nothing was added.");
+        return;
+      }
+      toast.success(`Added ${accepted.length}.`);
     },
     [engine],
   );

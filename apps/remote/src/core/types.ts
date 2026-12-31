@@ -27,6 +27,7 @@ export type Deck = {
 };
 
 export type RoomState = {
+  presented?: Clock;
   clock: Clock;
   deckId: string | null;
   live: string | null;
@@ -49,6 +50,8 @@ export type Status = {
 };
 
 export type Message =
+  | { t: "digest"; room: string; deck: string | null; status: Status }
+  | { t: "pull"; room: boolean; deck: boolean }
   | { t: "sync"; state: RoomState; deck: Deck | null; status: Status }
   | { t: "state"; state: RoomState }
   | { t: "deck"; deck: Deck }
@@ -75,9 +78,10 @@ export type Link = {
 export type Store = {
   prepare?: (restore: (exclusive: boolean) => Promise<void>) => Promise<void>;
   close?: () => void;
-  loadDecks: () => Promise<StoredDeck[]>;
-  saveDeck: (deck: Deck, usedAt: number) => Promise<void>;
-  deleteDeck: (id: string) => Promise<void>;
+  loadDecks: () => Promise<DeckRecord[]>;
+  saveDeck: (deck: Deck, usedAt: number, presented?: Clock) => Promise<void>;
+  deleteDeck: (id: string, deletion: Deletion) => Promise<void>;
+  forgetDeck: (id: string) => Promise<void>;
   loadRoom: (key: string) => Promise<RoomState | undefined>;
   saveRoom: (key: string, state: RoomState) => Promise<void>;
   blobKeys: () => Promise<string[]>;
@@ -86,4 +90,6 @@ export type Store = {
   deleteBlobs: (hashes: string[]) => Promise<void>;
 };
 
-export type StoredDeck = { deck: Deck; usedAt: number };
+export type StoredDeck = { deck: Deck; usedAt: number; presented?: Clock };
+export type Deletion = { deleted: Clock; room: string };
+export type DeckRecord = StoredDeck | ({ id: string } & Deletion);

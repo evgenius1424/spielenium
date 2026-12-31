@@ -8,21 +8,19 @@ import {
   update,
 } from "idb-keyval";
 import { hashBlob } from "./ids";
-import { mergeDecks, mergeRooms } from "./deck";
-import type { RoomState, Store, StoredDeck } from "./types";
+import { mergeStored, mergeRooms } from "./deck";
+import type { DeckRecord, RoomState, Store, StoredDeck } from "./types";
 type Bytes = { buffer: ArrayBuffer; type: string };
 
 export function createBrowserStore(): Store {
-  const decks = resilient<StoredDeck>("spielenium-v2-decks", (a, b) => ({
-    deck: mergeDecks(a.deck, b.deck),
-    usedAt: Math.max(a.usedAt, b.usedAt),
-  }));
+  const decks = resilient<DeckRecord>("spielenium-v2-decks", mergeStored);
   const rooms = resilient<RoomState>("spielenium-v2-rooms", mergeRooms);
   const blobs = resilient<Bytes>("spielenium-v2-blobs");
   const legacyDecks = resilient<StoredDeck>("spielenium-decks");
   const legacyRooms = resilient<RoomState>("spielenium-rooms");
   const legacyBlobs = resilient<Bytes>("spielenium-blobs");
   const migration = resilient<boolean>("spielenium-v2-migration");
+  const borrowed = new Set<string>();
   let release = () => {};
   let clean = false;
   void navigator.storage?.persist?.().catch(() => false);
@@ -64,13 +62,17 @@ export function createBrowserStore(): Store {
     },
     close: () => release(),
     loadDecks: async () => (await decks.entries()).map(([, value]) => value),
-    saveDeck: (deck, usedAt) => decks.set(deck.id, { deck, usedAt }),
-    deleteDeck: (id) => decks.delete([id]),
+    saveDeck: (deck, usedAt, presented) =>
+      decks.set(deck.id, { deck, usedAt, presented }),
+    deleteDeck: (id, deletion) => decks.set(id, { id, ...deletion }, true),
+    forgetDeck: (id) => decks.delete([id]),
     loadRoom: (key) => rooms.get(key),
     saveRoom: (key, state) => rooms.set(key, state),
-    blobKeys: () => blobs.keys(),
+    blobKeys: async () => [...new Set([...(await blobs.keys()), ...borrowed])],
     getBlob: async (hash) => {
-      const bytes = await blobs.get(hash);
+      const bytes =
+        (await blobs.get(hash)) ??
+        (borrowed.has(hash) ? await legacyBlobs.get(hash) : undefined);
       return bytes && new Blob([bytes.buffer], { type: bytes.type });
     },
     putBlob: async (hash, blob) =>
@@ -83,23 +85,42 @@ export function createBrowserStore(): Store {
 
   async function migrate() {
     if (await migration.get("done")) return;
-    const old = await legacyDecks.entries();
-    for (const [id, entry] of old) {
+    for (const [id, entry] of await legacyDecks.entries()) {
       const items = entry.deck.items.map((item, index) => ({
         ...item,
         position: item.position ?? index + 1,
       }));
-      for (const { media, thumb } of items)
-        for (const ref of [media, thumb]) {
-          if (!ref || (await blobs.get(ref.hash))) continue;
-          const bytes = await legacyBlobs.get(ref.hash);
-          if (bytes && (await hashBlob(new Blob([bytes.buffer]))) === ref.hash)
-            await blobs.set(ref.hash, bytes);
-        }
-      await decks.set(id, { ...entry, deck: { ...entry.deck, items } });
+      if (!(await decks.get(id)))
+        await decks.insert(id, { ...entry, deck: { ...entry.deck, items } });
     }
-    for (const [key, state] of await legacyRooms.entries())
-      await rooms.set(key, state);
+    for (const [key, state] of await legacyRooms.entries()) {
+      if (!(await rooms.get(key))) await rooms.insert(key, state);
+    }
+    const seen = new Set<string>();
+    for (const [, record] of await decks.entries()) {
+      if ("deleted" in record) continue;
+      for (const { media, thumb } of record.deck.items)
+        for (const ref of [media, thumb]) {
+          if (!ref || seen.has(ref.hash)) continue;
+          seen.add(ref.hash);
+          if (await blobs.get(ref.hash)) continue;
+          const bytes = await legacyBlobs.get(ref.hash);
+          if (
+            bytes &&
+            (await hashBlob(new Blob([bytes.buffer]))) === ref.hash
+          ) {
+            if (!blobs.healthy()) {
+              borrowed.add(ref.hash);
+              continue;
+            }
+            try {
+              await blobs.set(ref.hash, bytes, true);
+            } catch {
+              borrowed.add(ref.hash);
+            }
+          }
+        }
+    }
     if (
       [legacyDecks, legacyRooms, legacyBlobs, decks, rooms, blobs].every((db) =>
         db.healthy(),
@@ -131,7 +152,16 @@ function resilient<T>(name: string, merge?: (a: T, b: T) => T) {
       const local = memory.get(key);
       return local === undefined ? disk : combine(disk, local);
     },
-    async set(key: string, value: T) {
+    async insert(key: string, value: T) {
+      try {
+        if (!database) throw Error("unavailable");
+        await update<T>(key, (old) => old ?? value, database);
+      } catch {
+        failed();
+        memory.set(key, value);
+      }
+    },
+    async set(key: string, value: T, durable = false) {
       const next = combine(memory.get(key), value);
       try {
         if (!database) throw Error("unavailable");
@@ -140,6 +170,7 @@ function resilient<T>(name: string, merge?: (a: T, b: T) => T) {
         memory.delete(key);
       } catch {
         failed();
+        if (database && durable) throw Error("Storage write failed");
         memory.set(key, next);
       }
     },
